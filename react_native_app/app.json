@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Dr Jhatka Medicare",
+    "slug": "dr-jhatka-medicare",
+    "scheme": "drjhatka",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/dm_logo_square.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.drjhatka.medicare"
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#FFFFFF",
+        "foregroundImage": "./assets/images/dm_logo_square.png"
+      },
+      "package": "com.drjhatka.medicare",
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/images/dm_logo_square.png"
+    },
+    "plugins": [
+      "expo-font",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "c8458791-1480-4858-9bda-1de1028259a0"
+      }
+    },
+    "owner": "meetkhetani"
+  }
+}

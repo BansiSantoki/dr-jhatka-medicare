@@ -1,0 +1,40 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "local"
+  },
+  "build": {
+    "development": {
+      "developmentClient": true,
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
+    },
+    "preview": {
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://jatka-doctor.vercel.app/api",
+        "EXPO_PUBLIC_WEB_BASE_URL": "https://jatka-doctor.vercel.app",
+        "EXPO_PUBLIC_RAZORPAY_KEY_ID": "rzp_live_TCJfA8Bz72gwcL",
+        "EXPO_PUBLIC_SUPPORT_PHONE": "918707790677",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "358196528530-65k9b0g4o5mko68cn40d8mgv4l844l95.apps.googleusercontent.com"
+      }
+    },
+    "production": {
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://jatka-doctor.vercel.app/api",
+        "EXPO_PUBLIC_WEB_BASE_URL": "https://jatka-doctor.vercel.app",
+        "EXPO_PUBLIC_RAZORPAY_KEY_ID": "rzp_live_TCJfA8Bz72gwcL",
+        "EXPO_PUBLIC_SUPPORT_PHONE": "918707790677",
+        "EXPO_PUBLIC_GOOGLE_CLIENT_ID": "358196528530-65k9b0g4o5mko68cn40d8mgv4l844l95.apps.googleusercontent.com"
+      }
+    }
+  }
+}
