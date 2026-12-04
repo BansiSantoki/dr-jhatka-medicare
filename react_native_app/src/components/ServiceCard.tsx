@@ -13,6 +13,11 @@ interface ServiceCardProps {
   cardWidth?: number;
 }
 
+const BRAND_GREEN = '#00843D';
+const BRAND_LIGHT_GREEN = '#E9F7EF';
+const BRAND_TEXT = '#17212B';
+const BRAND_SECONDARY_TEXT = '#64748B';
+
 function getDuration(service: ServiceModel): string {
   if (service.duration && service.duration.trim().length > 0) return service.duration;
   const name = service.name.toLowerCase();
@@ -53,34 +58,51 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
 }) => {
   const duration = getDuration(service);
   const iconKey = getIconKey(service);
+  const resolvedWidth = cardWidth ?? 168;
+  const isCompact = resolvedWidth < 156;
+  const imageHeight = Math.round(resolvedWidth * 0.62);
 
   if (isGridMode) {
     return (
       <TouchableOpacity
         activeOpacity={0.85}
         onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={`${service.name}, ${duration}`}
         style={[styles.gridCard, cardWidth ? { width: cardWidth } : null]}
       >
-        <View style={styles.gridImageWrap}>
+        <View style={[styles.gridImageWrap, { height: imageHeight }]}>
           <Image source={service.image} style={styles.gridImage} resizeMode="cover" />
         </View>
-        <View style={styles.gridBottom}>
-          <View style={styles.gridCircleIcon}>
-            <AppIcon name={iconKey} size={18} color="#FFFFFF" />
+
+        <View style={[styles.gridBottom, isCompact && styles.gridBottomCompact]}>
+          <View style={[styles.gridCircleIcon, isCompact && styles.gridCircleIconCompact]}>
+            <AppIcon name={iconKey} size={isCompact ? 15 : 16} color="#FFFFFF" />
           </View>
-          <View style={styles.gridTextCol}>
-            <Text style={styles.gridTitle} numberOfLines={2}>
-              {service.name}
-            </Text>
-            <View style={styles.durationRow}>
-              <MaterialIcons name="bolt" size={13} color="#F59E0B" />
-              <Text style={styles.durationText} numberOfLines={1}>
-                {duration}
+
+          <View style={styles.gridContentCol}>
+            <View style={[styles.gridTitleWrap, isCompact && styles.gridTitleWrapCompact]}>
+              <Text
+                style={[styles.gridTitle, isCompact && styles.gridTitleCompact]}
+                textBreakStrategy="simple"
+                lineBreakStrategyIOS="none"
+              >
+                {service.name}
               </Text>
             </View>
-          </View>
-          <View style={styles.gridArrowBtn}>
-            <MaterialIcons name="arrow-forward" size={15} color="#FFFFFF" />
+
+            <View style={styles.gridFooterRow}>
+              <View style={styles.durationRow}>
+                <MaterialIcons name="bolt" size={13} color="#F59E0B" />
+                <Text style={styles.durationText} numberOfLines={1}>
+                  {duration}
+                </Text>
+              </View>
+
+              <View style={styles.gridArrowBtn}>
+                <MaterialIcons name="arrow-forward" size={14} color="#FFFFFF" />
+              </View>
+            </View>
           </View>
         </View>
       </TouchableOpacity>
@@ -94,11 +116,11 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
         <View style={styles.horizCircleIcon}>
           <AppIcon name={iconKey} size={15} color="#FFFFFF" />
         </View>
-        <View style={styles.gridTextCol}>
+        <View style={styles.horizTextCol}>
           <Text style={styles.horizTitle} numberOfLines={1}>
             {service.name}
           </Text>
-          <View style={styles.durationRow}>
+          <View style={styles.horizDurationRow}>
             <MaterialIcons name="bolt" size={12} color="#F59E0B" />
             <Text style={styles.horizDuration} numberOfLines={1}>
               {duration}
@@ -112,63 +134,97 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
 
 const styles = StyleSheet.create({
   gridCard: {
+    flex: 1,
     backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    borderWidth: 1.2,
-    borderColor: '#F1F5F9',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#E5ECE8',
     overflow: 'hidden',
-    ...createShadow('#000000', 0.05, 10, 4, 3),
+    ...createShadow('#0F172A', 0.06, 10, 4, 3),
   },
   gridImageWrap: {
-    flex: 1,
     width: '100%',
-    backgroundColor: AppColors.mintBackground,
+    backgroundColor: BRAND_LIGHT_GREEN,
   },
   gridImage: {
     width: '100%',
     height: '100%',
   },
   gridBottom: {
+    flex: 1,
     flexDirection: 'row',
-    alignItems: 'center',
-    padding: 8,
+    alignItems: 'stretch',
+    paddingHorizontal: 10,
+    paddingTop: 10,
+    paddingBottom: 10,
+  },
+  gridBottomCompact: {
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 9,
   },
   gridCircleIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: AppColors.primaryEmerald,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: BRAND_GREEN,
     alignItems: 'center',
     justifyContent: 'center',
+    alignSelf: 'flex-start',
+    marginTop: 1,
+    marginRight: 8,
   },
-  gridTextCol: {
+  gridCircleIconCompact: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    marginRight: 6,
+  },
+  gridContentCol: {
     flex: 1,
-    marginLeft: 6,
-    marginRight: 4,
+    justifyContent: 'space-between',
+  },
+  gridTitleWrap: {
+    minHeight: 34,
+    justifyContent: 'flex-start',
+  },
+  gridTitleWrapCompact: {
+    minHeight: 31,
   },
   gridTitle: {
     fontFamily: FontFamily.bold,
     fontSize: 12.5,
-    color: AppColors.textDark,
-    lineHeight: 14.5,
+    lineHeight: 17,
+    color: BRAND_TEXT,
+  },
+  gridTitleCompact: {
+    fontSize: 11.5,
+    lineHeight: 15.5,
+  },
+  gridFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
   },
   durationRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 3,
+    flex: 1,
+    marginRight: 6,
   },
   durationText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 11,
-    color: AppColors.textSlate,
+    color: BRAND_SECONDARY_TEXT,
     marginLeft: 2,
     flexShrink: 1,
   },
   gridArrowBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: AppColors.primaryEmerald,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: BRAND_GREEN,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -200,10 +256,20 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  horizTextCol: {
+    flex: 1,
+    marginLeft: 6,
+    marginRight: 4,
+  },
   horizTitle: {
     fontFamily: FontFamily.bold,
     fontSize: 12,
     color: AppColors.textDark,
+  },
+  horizDurationRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
   },
   horizDuration: {
     fontFamily: FontFamily.semiBold,

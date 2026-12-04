@@ -24,7 +24,15 @@
     },
     "plugins": [
       "expo-font",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Allow Dr Jhatka Medicare to access your microphone for voice search.",
+          "speechRecognitionPermission": "Allow Dr Jhatka Medicare to recognize speech when searching for healthcare services."
+        }
+      ],
+      "./plugins/withAndroidCmakePathFix"
     ],
     "extra": {
       "eas": {

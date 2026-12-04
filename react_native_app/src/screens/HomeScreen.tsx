@@ -26,6 +26,7 @@ import { contentApi } from '../services/contentApi';
 import { HealthArticleItem, ServiceModel } from '../types/models';
 import { AppIcon } from '../components/AppIcon';
 import { NotificationsModal } from '../components/NotificationsModal';
+import { HomeAllServicesSection } from '../components/HomeAllServicesSection';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const BANNER_WIDTH = SCREEN_WIDTH - 32;
@@ -313,7 +314,14 @@ export const HomeScreen: React.FC = () => {
               ))}
             </ScrollView>
 
-            {/* 4. PATIENT REVIEWS */}
+            {/* 4. ALL SERVICES */}
+            <HomeAllServicesSection
+              servicesCatalog={servicesCatalog}
+              onSelectService={openService}
+              onViewAll={() => setTabIndex(1)}
+            />
+
+            {/* 5. PATIENT REVIEWS */}
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleRow}>
                 <MaterialIcons name="chat-bubble" size={20} color={AppColors.primaryEmerald} />
