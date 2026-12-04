@@ -1,16 +1,16 @@
-# dr_jatka_medicare
+# Dr Jhatka Medicare – React Native (TypeScript)
 
-A new Flutter project.
+Modern, reliable, and comprehensive healthcare delivery application for Lucknow, Uttar Pradesh. Migrated completely from Flutter to **React Native (Expo + TypeScript)**.
 
-## Getting Started
+---
 
-This project is a starting point for a Flutter application.
+## 🚀 Quick Start
 
-A few resources to get you started if this is your first Flutter project:
+Ensure you have [Node.js](https://nodejs.org/) installed (v18+ recommended).
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+# Install dependencies (already pre-installed)
+npm install
 
 For help getting started with Flutter development, view the
 [online documentation](https://docs.flutter.dev/), which offers tutorials,
