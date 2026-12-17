@@ -1,5 +1,19 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { BookingModel, HealthCardModel, UserModel } from '../types/models';
+import {
+  BookingModel,
+  CartItemModel,
+  HealthCardModel,
+  NotificationPreferences,
+  UserModel,
+} from '../types/models';
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  whatsapp: true,
+  email: true,
+  sms: true,
+  reminders: true,
+  offers: true,
+};
 
 const KEYS = {
   bookings: 'djm_saved_bookings',
@@ -10,7 +24,16 @@ const KEYS = {
   isLoggedIn: 'djm_is_logged_in',
   physioDraft: 'djm_physio_booking_draft',
   healthCard: 'djm_health_card_data',
+  registeredCamps: 'djm_registered_camp_ids',
+  cart: 'djm_saved_cart',
+  hiddenFamilyMembers: 'djm_hidden_family_member_ids',
+  notificationPrefs: 'djm_notification_preferences',
 };
+
+export interface PersistedCartState {
+  items: CartItemModel[];
+  appliedCoupon: string | null;
+}
 
 export interface PhysioDraft {
   stepIndex: number;
@@ -64,7 +87,7 @@ export const LocalStorageRepository = {
     return {
       name: 'Patient',
       email: '',
-      phone: '+91 9876543210',
+      phone: '',
       city: 'Lucknow',
       address: 'Lucknow, Uttar Pradesh',
     };
@@ -156,6 +179,10 @@ export const LocalStorageRepository = {
         KEYS.user,
         KEYS.bookings,
         KEYS.healthCard,
+        KEYS.registeredCamps,
+        KEYS.cart,
+        KEYS.hiddenFamilyMembers,
+        KEYS.notificationPrefs,
       ]);
     } catch {
       // ignore
@@ -207,6 +234,118 @@ export const LocalStorageRepository = {
   async saveHealthCard(card: HealthCardModel): Promise<void> {
     try {
       await AsyncStorage.setItem(KEYS.healthCard, JSON.stringify(card));
+    } catch {
+      // ignore
+    }
+  },
+
+  async getRegisteredCampIds(): Promise<string[]> {
+    try {
+      const jsonStr = await AsyncStorage.getItem(KEYS.registeredCamps);
+      if (!jsonStr) return [];
+      const parsed = JSON.parse(jsonStr);
+      return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async addRegisteredCampId(campId: string): Promise<string[]> {
+    const existing = await this.getRegisteredCampIds();
+    if (existing.includes(campId)) return existing;
+    const next = [...existing, campId];
+    try {
+      await AsyncStorage.setItem(KEYS.registeredCamps, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return next;
+  },
+
+  async getCart(): Promise<PersistedCartState> {
+    try {
+      const jsonStr = await AsyncStorage.getItem(KEYS.cart);
+      if (!jsonStr) return { items: [], appliedCoupon: null };
+      const parsed = JSON.parse(jsonStr) as Partial<PersistedCartState>;
+      return {
+        items: Array.isArray(parsed?.items) ? parsed.items : [],
+        appliedCoupon: typeof parsed?.appliedCoupon === 'string' ? parsed.appliedCoupon : null,
+      };
+    } catch {
+      return { items: [], appliedCoupon: null };
+    }
+  },
+
+  async saveCart(state: PersistedCartState): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.cart, JSON.stringify(state));
+    } catch {
+      // ignore
+    }
+  },
+
+  async clearCart(): Promise<void> {
+    try {
+      await AsyncStorage.removeItem(KEYS.cart);
+    } catch {
+      // ignore
+    }
+  },
+
+  async getHiddenFamilyMemberIds(): Promise<string[]> {
+    try {
+      const jsonStr = await AsyncStorage.getItem(KEYS.hiddenFamilyMembers);
+      if (!jsonStr) return [];
+      const parsed = JSON.parse(jsonStr);
+      return Array.isArray(parsed)
+        ? parsed.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+        : [];
+    } catch {
+      return [];
+    }
+  },
+
+  async hideFamilyMemberId(memberId: string): Promise<string[]> {
+    const clean = memberId.trim();
+    const existing = await this.getHiddenFamilyMemberIds();
+    if (!clean || existing.includes(clean)) return existing;
+    const next = [...existing, clean];
+    try {
+      await AsyncStorage.setItem(KEYS.hiddenFamilyMembers, JSON.stringify(next));
+    } catch {
+      // ignore
+    }
+    return next;
+  },
+
+  async clearHiddenFamilyMemberIds(): Promise<void> {
+    try {
+      await AsyncStorage.removeItem(KEYS.hiddenFamilyMembers);
+    } catch {
+      // ignore
+    }
+  },
+
+  async getNotificationPreferences(): Promise<NotificationPreferences> {
+    try {
+      const jsonStr = await AsyncStorage.getItem(KEYS.notificationPrefs);
+      if (!jsonStr) return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+      const parsed = JSON.parse(jsonStr) as Partial<NotificationPreferences>;
+      return {
+        whatsapp: parsed.whatsapp ?? DEFAULT_NOTIFICATION_PREFERENCES.whatsapp,
+        email: parsed.email ?? DEFAULT_NOTIFICATION_PREFERENCES.email,
+        sms: parsed.sms ?? DEFAULT_NOTIFICATION_PREFERENCES.sms,
+        reminders: parsed.reminders ?? DEFAULT_NOTIFICATION_PREFERENCES.reminders,
+        offers: parsed.offers ?? DEFAULT_NOTIFICATION_PREFERENCES.offers,
+      };
+    } catch {
+      return { ...DEFAULT_NOTIFICATION_PREFERENCES };
+    }
+  },
+
+  async saveNotificationPreferences(prefs: NotificationPreferences): Promise<void> {
+    try {
+      await AsyncStorage.setItem(KEYS.notificationPrefs, JSON.stringify(prefs));
     } catch {
       // ignore
     }

@@ -19,6 +19,7 @@ import { AppAssets } from '../constants/assets';
 import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { bookingsApi, IcuRequestPayload } from '../services/bookingsApi';
@@ -181,7 +182,7 @@ export const IcuAtHomeScreen: React.FC<Props> = ({ navigation }) => {
   );
   const [age, setAge] = useState(String(user.age ?? healthCard.age ?? 65));
   const [gender, setGender] = useState(user.gender || healthCard.gender || 'Male');
-  const [phone, setPhone] = useState(user.phone || healthCard.phone || '');
+  const { phone, setPhone } = useProfilePhoneField();
   const [diagnosis, setDiagnosis] = useState('Post-stroke recovery, tracheostomy care');
   const [address, setAddress] = useState(user.address || healthCard.address || 'Lucknow, Uttar Pradesh');
   const [equipment, setEquipment] = useState<Record<string, boolean>>(INITIAL_EQUIPMENT);

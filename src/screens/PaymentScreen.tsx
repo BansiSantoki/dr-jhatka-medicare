@@ -15,17 +15,18 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppColors, AppGradients, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { BookingModel } from '../types/models';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Payment'>;
 
-const METHODS: Array<{
+const METHODS: {
   title: string;
   subtitle: string;
   icon: React.ComponentProps<typeof MaterialIcons>['name'];
-}> = [
+}[] = [
   {
     title: 'UPI (PhonePe / GPay)',
     subtitle: 'Google Pay, PhonePe, Paytm, BHIM UPI',
@@ -62,14 +63,14 @@ export const PaymentScreen: React.FC<Props> = ({ navigation, route }) => {
     city,
   } = route.params;
 
-  const { user, createBooking, markBookingPaid, clearCart, showToast } = useApp();
+  const { user, createBookingsBatch, markBookingPaid, clearCart, showToast } = useApp();
   const { startRazorpayCheckout } = useRazorpayCheckout();
   const [selectedMethod, setSelectedMethod] = useState('UPI (PhonePe / GPay)');
   const [isProcessing, setIsProcessing] = useState(false);
   const [contactName, setContactName] = useState(patientName || user.name || '');
-  const [contactPhone, setContactPhone] = useState(patientPhone || user.phone || '');
+  const { phone: contactPhone, setPhone: setContactPhone } = useProfilePhoneField(patientPhone);
   const [contactAddress, setContactAddress] = useState(address || user.address || '');
-  const pendingBookingRef = useRef<BookingModel | null>(null);
+  const pendingBookingsRef = useRef<BookingModel[]>([]);
 
   const onPayNow = async () => {
     if (isProcessing) return;
@@ -84,47 +85,60 @@ export const PaymentScreen: React.FC<Props> = ({ navigation, route }) => {
     setIsProcessing(true);
 
     try {
-      const booking =
-        pendingBookingRef.current ??
-        (await createBooking({
-          items,
-          totalAmount,
-          scheduledDate: new Date(appointmentDate),
-          scheduledTime: appointmentTime,
-          patientName: contactName.trim(),
-          patientAge,
-          patientGender,
-          patientPhone: cleanPhone.slice(-10),
-          address: contactAddress.trim(),
-          city,
-          paymentMethod: selectedMethod,
-        }));
-      pendingBookingRef.current = booking;
+      const createdList =
+        pendingBookingsRef.current.length > 0
+          ? pendingBookingsRef.current
+          : await createBookingsBatch({
+              items,
+              totalAmount,
+              scheduledDate: new Date(appointmentDate),
+              scheduledTime: appointmentTime,
+              patientName: contactName.trim(),
+              patientAge,
+              patientGender,
+              patientPhone: cleanPhone.slice(-10),
+              address: contactAddress.trim(),
+              city,
+              paymentMethod: selectedMethod,
+            });
+      pendingBookingsRef.current = createdList;
+      const primaryBooking = createdList[0];
 
       const isCod = selectedMethod === 'Cash on Delivery' || totalAmount <= 0;
       if (isCod) {
         clearCart();
-        navigation.replace('Confirmation', { booking });
+        navigation.replace('Confirmation', { booking: primaryBooking });
         return;
       }
 
       const rzp = await startRazorpayCheckout({
-        bookingId: booking.id,
+        bookingId: primaryBooking.id,
         amount: totalAmount,
         patientName: contactName.trim(),
         patientPhone: cleanPhone.slice(-10),
         patientEmail: user.email,
-        description: `${booking.serviceName} (${booking.id})`,
+        description:
+          createdList.length > 1
+            ? `${primaryBooking.serviceName} + ${createdList.length - 1} more (${primaryBooking.id})`
+            : `${primaryBooking.serviceName} (${primaryBooking.id})`,
       });
 
       if (rzp.success) {
-        markBookingPaid(booking.id, totalAmount, 'Razorpay');
+        for (const bk of createdList) {
+          const share =
+            createdList.length === 1 ? totalAmount : bk.totalAmount ?? totalAmount / createdList.length;
+          markBookingPaid(bk.id, share, selectedMethod, {
+            syncPaymentRecord: true,
+          });
+        }
         clearCart();
         navigation.replace('Confirmation', {
           booking: {
-            ...booking,
-            amountPaid: totalAmount,
-            paymentMethod: 'Razorpay',
+            ...primaryBooking,
+            amountPaid: createdList.length === 1 ? totalAmount : primaryBooking.totalAmount ?? totalAmount,
+            balanceDue: 0,
+            paymentStatus: 'Paid',
+            paymentMethod: selectedMethod,
           },
         });
       } else {

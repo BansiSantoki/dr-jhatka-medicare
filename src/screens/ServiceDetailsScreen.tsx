@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Image,
   ScrollView,
@@ -14,16 +14,75 @@ import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
 import { navigateToService, RootStackParamList } from '../navigation/types';
-import { ServicePackage } from '../types/models';
+import { BackendHomeCareServiceDetail, catalogApi } from '../services/catalogApi';
+import { ServiceModel, ServicePackage } from '../types/models';
 import { getServiceDisplayName } from '../utils/serviceCategories';
 import { RelatedServicesSlider } from '../components/RelatedServicesSlider';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'ServiceDetails'>;
 
 export const ServiceDetailsScreen: React.FC<Props> = ({ navigation, route }) => {
-  const { service } = route.params;
+  const { service: initialService } = route.params;
   const { servicesCatalog, addToCart, showToast } = useApp();
   const insets = useSafeAreaInsets();
+
+  const [liveDetail, setLiveDetail] = useState<BackendHomeCareServiceDetail | null>(null);
+
+  useEffect(() => {
+    const slug = initialService.slug?.trim();
+    if (!slug) return;
+    let active = true;
+    catalogApi
+      .getHomeCareServiceBySlug(slug)
+      .then((detail) => {
+        if (active && detail) setLiveDetail(detail);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [initialService.slug]);
+
+  const service: ServiceModel = liveDetail
+    ? {
+        ...initialService,
+        basePrice: Number(liveDetail.effectivePrice ?? liveDetail.price ?? initialService.basePrice),
+        originalPrice:
+          liveDetail.price > (liveDetail.effectivePrice ?? liveDetail.price)
+            ? liveDetail.price
+            : initialService.originalPrice,
+        fullDescription: liveDetail.fullDescription || initialService.fullDescription,
+        actualBookingCount:
+          liveDetail.actualBookingCount ??
+          liveDetail.verifiedBookingsCount ??
+          initialService.actualBookingCount,
+        discountBadge:
+          liveDetail.hasOffer && liveDetail.discountValue && liveDetail.discountValue > 0
+            ? liveDetail.discountType === 'Percentage'
+              ? `${liveDetail.discountValue}% OFF`
+              : `Save ₹${liveDetail.discountValue}`
+            : initialService.discountBadge,
+        benefits:
+          Array.isArray(liveDetail.includedServices) && liveDetail.includedServices.length > 0
+            ? liveDetail.includedServices
+            : initialService.benefits,
+        packages:
+          initialService.packages.length > 0
+            ? initialService.packages.map((pkg, idx) =>
+                idx === 0 && pkg.id.startsWith('hc_pkg_')
+                  ? {
+                      ...pkg,
+                      price: Number(liveDetail.effectivePrice ?? liveDetail.price ?? pkg.price),
+                      originalPrice:
+                        liveDetail.price > (liveDetail.effectivePrice ?? liveDetail.price)
+                          ? liveDetail.price
+                          : pkg.originalPrice,
+                    }
+                  : pkg
+              )
+            : initialService.packages,
+      }
+    : initialService;
 
   const [selectedPackage, setSelectedPackage] = useState<ServicePackage | null>(
     service.packages.length > 0 ? service.packages[0] : null
@@ -33,15 +92,18 @@ export const ServiceDetailsScreen: React.FC<Props> = ({ navigation, route }) => 
   const relatedServices = servicesCatalog
     .filter((s) => s.id !== service.id)
     .slice(0, 6);
-  const activePrice = selectedPackage ? selectedPackage.price : service.basePrice;
-  const originalPrice = selectedPackage ? selectedPackage.originalPrice : service.originalPrice;
+  const activeSelectedPkg = selectedPackage
+    ? service.packages.find((p) => p.id === selectedPackage.id) ?? selectedPackage
+    : null;
+  const activePrice = activeSelectedPkg ? activeSelectedPkg.price : service.basePrice;
+  const originalPrice = activeSelectedPkg ? activeSelectedPkg.originalPrice : service.originalPrice;
 
   const onBookNow = () => {
-    navigation.navigate('Booking', { service, selectedPackage });
+    navigation.navigate('Booking', { service, selectedPackage: activeSelectedPkg });
   };
 
   const onAddToCart = () => {
-    addToCart(service, { pkg: selectedPackage, quantity: 1 });
+    addToCart(service, { pkg: activeSelectedPkg, quantity: 1 });
     showToast(`${service.name} added to cart!`, {
       backgroundColor: AppColors.primaryDark,
       actionLabel: 'View Cart',
@@ -100,7 +162,21 @@ export const ServiceDetailsScreen: React.FC<Props> = ({ navigation, route }) => 
             {originalPrice > activePrice && (
               <Text style={styles.originalPrice}>₹{Math.round(originalPrice)}</Text>
             )}
+            {service.discountBadge ? (
+              <View style={styles.discountBadge}>
+                <Text style={styles.discountBadgeText}>{service.discountBadge}</Text>
+              </View>
+            ) : null}
           </View>
+
+          {typeof service.actualBookingCount === 'number' && service.actualBookingCount > 0 ? (
+            <View style={styles.bookingTrustStrip}>
+              <MaterialIcons name="verified" size={14} color={AppColors.primaryDark} />
+              <Text style={styles.bookingTrustText}>
+                {service.actualBookingCount}+ verified bookings completed in your area
+              </Text>
+            </View>
+          ) : null}
 
           {/* Disease / Condition Tags */}
           {service.diseaseTags.length > 0 && (
@@ -295,6 +371,36 @@ const styles = StyleSheet.create({
     color: AppColors.textLight,
     textDecorationLine: 'line-through',
     marginLeft: 10,
+  },
+  discountBadge: {
+    marginLeft: 10,
+    backgroundColor: '#DCFCE7',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  discountBadgeText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+    color: '#006837',
+  },
+  bookingTrustStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    marginBottom: 14,
+    alignSelf: 'flex-start',
+  },
+  bookingTrustText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 11.5,
+    color: AppColors.primaryDark,
   },
   sectionBlock: {
     marginBottom: 18,

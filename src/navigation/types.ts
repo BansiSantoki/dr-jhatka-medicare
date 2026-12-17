@@ -13,6 +13,9 @@ export type RootStackParamList = {
   PhysiotherapyService: { initialCondition?: string } | undefined;
   IcuAtHome: { initialCareTier?: string } | undefined;
   HealthCard: undefined;
+  HealthCamps: undefined;
+  Gallery: { initialItemId?: string } | undefined;
+  PartnerRegistration: { initialType?: string; initialTab?: 'apply' | 'directory' } | undefined;
   Booking: { service: ServiceModel; selectedPackage?: ServicePackage | null };
   Cart: { showBackButton?: boolean } | undefined;
   Payment: {

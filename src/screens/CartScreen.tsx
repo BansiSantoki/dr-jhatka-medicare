@@ -16,6 +16,7 @@ import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
+import { resolveProfilePhone10 } from '../utils/profileUtils';
 
 interface CartScreenProps {
   showBackButton?: boolean;
@@ -33,13 +34,30 @@ export const CartScreen: React.FC<CartScreenProps> = ({ showBackButton = true })
     cartSubtotal,
     cartTotalAmount,
     updateCartQuantity,
+    removeCartItem,
+    clearCart,
     applyCoupon,
     removeCoupon,
+    setTabIndex,
     selectedCity,
     showToast,
   } = useApp();
 
   const [couponText, setCouponText] = useState('');
+
+  const handleApplyCode = (rawCode: string) => {
+    const code = rawCode.trim().toUpperCase();
+    if (!code) return;
+    const ok = applyCoupon(code);
+    if (ok) {
+      setCouponText('');
+      showToast(`Coupon ${code} applied!`, { backgroundColor: AppColors.primaryDark });
+    } else {
+      showToast('Invalid coupon. Try JHATKA50, JHATKA20, or WELCOME100', {
+        backgroundColor: AppColors.error,
+      });
+    }
+  };
 
   const onCheckout = () => {
     if (cartItems.length === 0) {
@@ -49,7 +67,7 @@ export const CartScreen: React.FC<CartScreenProps> = ({ showBackButton = true })
     const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     const resolvedName =
       user.name && user.name !== 'Patient' ? user.name : healthCard.name || 'Patient';
-    const resolvedPhone = user.phone || healthCard.phone || '';
+    const resolvedPhone = resolveProfilePhone10(user, healthCard);
     const resolvedAddress = user.address || healthCard.address || `${selectedCity}, Uttar Pradesh`;
     navigation.navigate('Payment', {
       items: cartItems,
@@ -75,6 +93,11 @@ export const CartScreen: React.FC<CartScreenProps> = ({ showBackButton = true })
           </TouchableOpacity>
         )}
         <Text style={styles.appBarTitle}>My Cart ({cartUniqueItemCount})</Text>
+        {cartItems.length > 0 && (
+          <TouchableOpacity onPress={clearCart} style={styles.clearCartBtn}>
+            <Text style={styles.clearCartText}>Clear All</Text>
+          </TouchableOpacity>
+        )}
       </View>
 
       {cartItems.length === 0 ? (
@@ -84,6 +107,19 @@ export const CartScreen: React.FC<CartScreenProps> = ({ showBackButton = true })
           <Text style={styles.emptySub}>
             Explore Dr Jhatka Medicare services and book home care
           </Text>
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => {
+              setTabIndex(1);
+              if (navigation.canGoBack()) {
+                navigation.goBack();
+              }
+            }}
+            style={styles.exploreBtn}
+          >
+            <MaterialIcons name="medical-services" size={18} color="#FFFFFF" />
+            <Text style={styles.exploreBtnText}>Browse Services</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <View style={{ flex: 1 }}>
@@ -104,23 +140,32 @@ export const CartScreen: React.FC<CartScreenProps> = ({ showBackButton = true })
                     {item.selectedPackage && (
                       <Text style={styles.itemPkg}>{item.selectedPackage.title}</Text>
                     )}
-                    <Text style={styles.itemPrice}>₹{Math.round(unitPrice)}</Text>
+                    <Text style={styles.itemPrice}>₹{Math.round(unitPrice * item.quantity)}</Text>
                   </View>
 
-                  <View style={styles.qtyControl}>
+                  <View style={styles.itemRightCol}>
                     <TouchableOpacity
-                      onPress={() => updateCartQuantity(item.id, item.quantity - 1)}
-                      style={styles.qtyBtn}
+                      onPress={() => removeCartItem(item.id)}
+                      accessibilityLabel={`Remove ${item.service.name}`}
+                      style={styles.removeItemBtn}
                     >
-                      <MaterialIcons name="remove" size={16} color={AppColors.primaryDark} />
+                      <MaterialIcons name="delete-outline" size={18} color={AppColors.error} />
                     </TouchableOpacity>
-                    <Text style={styles.qtyText}>{item.quantity}</Text>
-                    <TouchableOpacity
-                      onPress={() => updateCartQuantity(item.id, item.quantity + 1)}
-                      style={styles.qtyBtn}
-                    >
-                      <MaterialIcons name="add" size={16} color={AppColors.primaryDark} />
-                    </TouchableOpacity>
+                    <View style={styles.qtyControl}>
+                      <TouchableOpacity
+                        onPress={() => updateCartQuantity(item.id, item.quantity - 1)}
+                        style={styles.qtyBtn}
+                      >
+                        <MaterialIcons name="remove" size={16} color={AppColors.primaryDark} />
+                      </TouchableOpacity>
+                      <Text style={styles.qtyText}>{item.quantity}</Text>
+                      <TouchableOpacity
+                        onPress={() => updateCartQuantity(item.id, item.quantity + 1)}
+                        style={styles.qtyBtn}
+                      >
+                        <MaterialIcons name="add" size={16} color={AppColors.primaryDark} />
+                      </TouchableOpacity>
+                    </View>
                   </View>
                 </View>
               );
@@ -150,21 +195,27 @@ export const CartScreen: React.FC<CartScreenProps> = ({ showBackButton = true })
               ) : (
                 <TouchableOpacity
                   activeOpacity={0.85}
-                  onPress={() => {
-                    const code = couponText.trim() || 'JHATKA50';
-                    const ok = applyCoupon(code);
-                    if (ok) {
-                      showToast('Coupon applied successfully!');
-                    } else {
-                      showToast('Invalid Coupon. Try JHATKA50 or JHATKA20');
-                    }
-                  }}
+                  onPress={() => handleApplyCode(couponText.trim() || 'JHATKA50')}
                   style={styles.applyCouponBtn}
                 >
                   <Text style={styles.applyCouponText}>Apply</Text>
                 </TouchableOpacity>
               )}
             </View>
+
+            {!appliedCoupon && (
+              <View style={styles.promoChipsRow}>
+                {['JHATKA50', 'JHATKA20', 'WELCOME100'].map((code) => (
+                  <TouchableOpacity
+                    key={code}
+                    onPress={() => handleApplyCode(code)}
+                    style={styles.promoChip}
+                  >
+                    <Text style={styles.promoChipText}>{code}</Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+            )}
 
             {/* Bill Details */}
             <View style={styles.billBox}>
@@ -228,9 +279,60 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   appBarTitle: {
+    flex: 1,
     fontFamily: FontFamily.bold,
     fontSize: 18,
     color: AppColors.textDark,
+  },
+  clearCartBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  clearCartText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: AppColors.error,
+  },
+  exploreBtn: {
+    marginTop: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: AppColors.primaryDark,
+    borderRadius: 24,
+    paddingHorizontal: 22,
+    paddingVertical: 12,
+  },
+  exploreBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 14,
+    color: '#FFFFFF',
+  },
+  itemRightCol: {
+    alignItems: 'flex-end',
+    gap: 8,
+  },
+  removeItemBtn: {
+    padding: 4,
+  },
+  promoChipsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: -10,
+    marginBottom: 16,
+  },
+  promoChip: {
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  promoChipText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+    color: AppColors.primaryDark,
   },
   emptyWrap: {
     flex: 1,

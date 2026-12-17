@@ -28,7 +28,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
   const { authLoading, sendOtp, verifyOtp, showToast } = useApp();
   const { signInWithGoogle, googleLoading, googleError, clearGoogleError } = useGoogleAuth();
   const [isEmail, setIsEmail] = useState(false);
-  const [inputValue, setInputValue] = useState('9876543210');
+  const [inputValue, setInputValue] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
   // OTP Modal state
@@ -184,7 +184,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
               style={styles.textInput}
             />
           </View>
-          {errorText && <Text style={styles.errorText}>{errorText}</Text>}
+          {Boolean(errorText) && <Text style={styles.errorText}>{errorText}</Text>}
 
           <View style={{ height: 24 }} />
 

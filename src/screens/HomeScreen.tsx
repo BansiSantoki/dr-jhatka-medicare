@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AppState,
   useWindowDimensions,
   Image,
   Linking,
   Modal,
+  RefreshControl,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -20,34 +22,39 @@ import { AppAssets } from '../constants/assets';
 import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useSmartSearch } from '../hooks/useSmartSearch';
 import { useVoiceSearch } from '../hooks/useVoiceSearch';
 import { navigateToService, RootStackParamList } from '../navigation/types';
+import { openSmartSearchResult } from '../utils/smartSearchNavigation';
+import { LocalStorageRepository } from '../repositories/localStorage';
 import { HealthcareRepository } from '../repositories/healthcareRepository';
-import { BackendCampItem, contentApi } from '../services/contentApi';
-import { BackendPopularService, catalogApi } from '../services/catalogApi';
+import {
+  BackendCampItem,
+  BackendGalleryItem,
+  CampRegistrationResponse,
+  contentApi,
+  isActiveOrUpcomingCamp,
+  sortCampsForDisplay,
+} from '../services/contentApi';
+import { getGalleryThumbnailUrl } from './GalleryScreen';
+import {
+  BackendCenterItem,
+  BackendPopularService,
+  catalogApi,
+  getCenterImageSource,
+} from '../services/catalogApi';
 import { HealthArticleItem, ServiceModel } from '../types/models';
 import { AppIcon } from '../components/AppIcon';
+import { CampRegistrationModal } from '../components/CampRegistrationModal';
+import { CenterDetailModal } from '../components/CenterDetailModal';
 import { NotificationsModal } from '../components/NotificationsModal';
 import { HomePopularServicesSection } from '../components/HomePopularServicesSection';
 import { PatientReviewsCarousel } from '../components/PatientReviewsCarousel';
+import { SmartSearchResults } from '../components/SmartSearchResults';
 
 const BANNER_ASPECT_RATIO = 1600 / 664;
 const SUPPORT_BANNER_ASPECT_RATIO = 556 / 123;
 const GOOGLE_BUSINESS_PROFILE_URL = 'https://share.google/9FD3nReVcI7s8BEf2';
-
-function isUpcomingCamp(camp: BackendCampItem, now = new Date()): boolean {
-  if (camp.isActive === false) return false;
-  const status = camp.status?.trim().toLowerCase();
-  if (status && ['inactive', 'draft', 'cancelled', 'canceled', 'expired', 'completed'].includes(status)) {
-    return false;
-  }
-
-  const timestamp = Date.parse(camp.date);
-  if (Number.isNaN(timestamp)) return true;
-  const campDayEnd = new Date(timestamp);
-  campDayEnd.setHours(23, 59, 59, 999);
-  return campDayEnd.getTime() >= now.getTime();
-}
 
 const HomeAutoBannerSlider: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -182,26 +189,56 @@ interface HomeScreenProps {
 export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const {
+    user,
+    healthCard,
     selectedCity,
     selectCity,
+    currentTabIndex,
     setTabIndex,
     showToast,
     servicesCatalog,
     refreshServicesCatalog,
+    setSelectedServicesCategory,
     unreadNotificationsCount,
     refreshNotifications,
   } = useApp();
+  const realPatientId =
+    user.patientId && user.patientId !== 'DJM-PT-000001'
+      ? user.patientId
+      : healthCard.patientId && healthCard.patientId !== 'DJM-PT-000001'
+        ? healthCard.patientId
+        : undefined;
   const { width: windowWidth } = useWindowDimensions();
   const supportBannerHeight = Math.round(Math.max(260, windowWidth - 32) / SUPPORT_BANNER_ASPECT_RATIO);
   const [searchFilter, setSearchFilter] = useState('');
+  const { smartResults, isFallback: smartFallback, smartLoading } = useSmartSearch(searchFilter);
   const [emergencyModalVisible, setEmergencyModalVisible] = useState(false);
   const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [selectedArticle, setSelectedArticle] = useState<HealthArticleItem | null>(null);
+  const openArticle = useCallback((article: HealthArticleItem) => {
+    setSelectedArticle(article);
+    if (/^[a-f0-9]{24}$/i.test(article.id)) {
+      contentApi
+        .getBlogById(article.id)
+        .then((full) => {
+          if (full) {
+            setSelectedArticle((prev) => (prev?.id === article.id ? full : prev));
+          }
+        })
+        .catch(() => {});
+    }
+  }, []);
   const [healthArticles, setHealthArticles] = useState<HealthArticleItem[]>(
     HealthcareRepository.healthArticles
   );
   const [upcomingCamps, setUpcomingCamps] = useState<BackendCampItem[]>([]);
+  const [registeredCampIds, setRegisteredCampIds] = useState<string[]>([]);
+  const [selectedCamp, setSelectedCamp] = useState<BackendCampItem | null>(null);
   const [popularServices, setPopularServices] = useState<BackendPopularService[]>([]);
+  const [centers, setCenters] = useState<BackendCenterItem[]>([]);
+  const [selectedCenter, setSelectedCenter] = useState<BackendCenterItem | null>(null);
+  const [galleryItems, setGalleryItems] = useState<BackendGalleryItem[]>([]);
+  const [refreshingHome, setRefreshingHome] = useState(false);
   const hasFocusedHomeRef = useRef(false);
   const openGoogleBusinessProfile = useCallback(async () => {
     try {
@@ -224,66 +261,144 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
     onError: (message) => showToast(message, { backgroundColor: AppColors.error }),
   });
 
+  const loadHomeContent = useCallback(
+    async (showErrorToasts = true) => {
+      await Promise.all([
+        contentApi
+          .getBlogs()
+          .then((blogs) => {
+            setHealthArticles(blogs);
+          })
+          .catch(() => {}),
+        contentApi
+          .getGallery()
+          .then((items) => {
+            setGalleryItems(items.slice(0, 8));
+          })
+          .catch(() => {}),
+        catalogApi
+          .getCenters()
+          .then((list) => {
+            setCenters(list);
+          })
+          .catch(() => {}),
+        catalogApi
+          .getPopularServices()
+          .then((services) => {
+            setPopularServices(services);
+          })
+          .catch((error: unknown) => {
+            if (showErrorToasts) {
+              showToast(
+                error instanceof Error ? error.message : 'Unable to load popular services.',
+                { backgroundColor: AppColors.error }
+              );
+            }
+          }),
+        Promise.all([
+          contentApi.getCamps(realPatientId),
+          LocalStorageRepository.getRegisteredCampIds(),
+        ])
+          .then(([{ camps, registeredCampIds: serverRegisteredIds }, localRegisteredIds]) => {
+            setUpcomingCamps(sortCampsForDisplay(camps.filter(isActiveOrUpcomingCamp)));
+            setRegisteredCampIds(Array.from(new Set([...serverRegisteredIds, ...localRegisteredIds])));
+          })
+          .catch((error: unknown) => {
+            if (showErrorToasts) {
+              showToast(
+                error instanceof Error ? error.message : 'Unable to load upcoming health camps.',
+                { backgroundColor: AppColors.error }
+              );
+            }
+          }),
+      ]);
+    },
+    [realPatientId, showToast]
+  );
+
   useFocusEffect(
     useCallback(() => {
       if (hasFocusedHomeRef.current) {
         void refreshServicesCatalog();
       }
       hasFocusedHomeRef.current = true;
-
-      let active = true;
-      contentApi
-        .getBlogs()
-        .then((blogs) => {
-          if (active) setHealthArticles(blogs);
-        })
-        .catch(() => {});
-
-      catalogApi
-        .getPopularServices()
-        .then((services) => {
-          if (active) setPopularServices(services);
-        })
-        .catch((error: unknown) => {
-          if (active) {
-            showToast(
-              error instanceof Error ? error.message : 'Unable to load popular services.',
-              { backgroundColor: AppColors.error }
-            );
-          }
-        });
-
-      contentApi
-        .getCamps()
-        .then(({ camps }) => {
-          if (active) setUpcomingCamps(camps.filter((camp) => isUpcomingCamp(camp)));
-        })
-        .catch((error: unknown) => {
-          if (active) {
-            showToast(
-              error instanceof Error ? error.message : 'Unable to load upcoming health camps.',
-              { backgroundColor: AppColors.error }
-            );
-          }
-        });
-
-      return () => {
-        active = false;
-      };
-    }, [refreshServicesCatalog, showToast])
+      void loadHomeContent(true);
+    }, [loadHomeContent, refreshServicesCatalog])
   );
 
-  const filteredServices = searchFilter.trim()
+  useEffect(() => {
+    if (currentTabIndex === 0) {
+      void loadHomeContent(false);
+    }
+  }, [currentTabIndex, loadHomeContent]);
+
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        void loadHomeContent(false);
+      }
+    });
+    return () => sub.remove();
+  }, [loadHomeContent]);
+
+  const handleRefreshHome = useCallback(async () => {
+    setRefreshingHome(true);
+    await Promise.all([refreshServicesCatalog(), loadHomeContent(true)]);
+    setRefreshingHome(false);
+  }, [loadHomeContent, refreshServicesCatalog]);
+
+  const handleCampRegistered = useCallback(
+    (campId: string, response: CampRegistrationResponse) => {
+      setRegisteredCampIds((prev) => (prev.includes(campId) ? prev : [...prev, campId]));
+      LocalStorageRepository.addRegisteredCampId(campId);
+      if (!response.alreadyRegistered) {
+        setUpcomingCamps((prev) =>
+          prev.map((camp) =>
+            camp.campId === campId
+              ? { ...camp, totalRegistered: (camp.totalRegistered ?? 0) + 1 }
+              : camp
+          )
+        );
+        setSelectedCamp((prev) =>
+          prev && prev.campId === campId
+            ? { ...prev, totalRegistered: (prev.totalRegistered ?? 0) + 1 }
+            : prev
+        );
+      }
+    },
+    []
+  );
+
+  const searchTerm = searchFilter.trim().toLowerCase();
+  const filteredCamps = searchTerm
+    ? upcomingCamps.filter(
+        (camp) =>
+          camp.name.toLowerCase().includes(searchTerm) ||
+          camp.location.toLowerCase().includes(searchTerm) ||
+          (camp.city || '').toLowerCase().includes(searchTerm) ||
+          (camp.campType || '').toLowerCase().includes(searchTerm) ||
+          'camp'.includes(searchTerm)
+      )
+    : [];
+  const filteredServices = searchTerm
     ? servicesCatalog.filter((s) => {
-        const q = searchFilter.toLowerCase().trim();
         return (
-          s.name.toLowerCase().includes(q) ||
-          s.category.toLowerCase().includes(q) ||
-          s.shortDescription.toLowerCase().includes(q) ||
-          s.diseaseTags.some((tag) => tag.toLowerCase().includes(q))
+          s.name.toLowerCase().includes(searchTerm) ||
+          s.category.toLowerCase().includes(searchTerm) ||
+          s.shortDescription.toLowerCase().includes(searchTerm) ||
+          s.diseaseTags.some((tag) => tag.toLowerCase().includes(searchTerm))
         );
       })
     : null;
+  const filteredCenters = searchTerm
+    ? centers.filter(
+        (c) =>
+          c.name.toLowerCase().includes(searchTerm) ||
+          c.location.toLowerCase().includes(searchTerm) ||
+          (c.subtitle || '').toLowerCase().includes(searchTerm) ||
+          (c.treatments || []).some((t) => t.toLowerCase().includes(searchTerm))
+      )
+    : [];
 
   const openService = (service: ServiceModel) => {
     navigateToService(navigation, service);
@@ -292,7 +407,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
   return (
     <SafeAreaView edges={['top']} style={styles.container}>
       <StatusBar barStyle="light-content" />
-      <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshingHome}
+            onRefresh={() => void handleRefreshHome()}
+            colors={[AppColors.primaryEmerald]}
+            tintColor={AppColors.primaryEmerald}
+          />
+        }
+      >
         {/* 1. HEADER SECTION */}
         <View style={styles.headerSection}>
           {/* Row 1: Menu + Logo + Notification + Profile */}
@@ -367,7 +493,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                   if (voiceError) clearVoiceError();
                   setSearchFilter(text);
                 }}
-                placeholder="Search services, doctors, lab tests..."
+                placeholder="Search symptoms, Hindi terms (bukhar, dard)..."
                 placeholderTextColor={AppColors.textLight}
                 style={styles.searchInput}
               />
@@ -410,7 +536,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                 </TouchableOpacity>
               </View>
             )}
-            {!isListening && voiceError && (
+            {!isListening && Boolean(voiceError) && (
               <View style={styles.voiceErrorRow}>
                 <MaterialIcons name="error-outline" size={15} color={AppColors.error} />
                 <Text style={styles.voiceErrorText}>{voiceError}</Text>
@@ -430,28 +556,93 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
         {filteredServices !== null ? (
           <View style={styles.searchResultsWrap}>
             <Text style={styles.searchResultsHeading}>
-              Search Results ({filteredServices.length})
+              Search Results (
+              {filteredServices.length +
+                filteredCamps.length +
+                filteredCenters.length +
+                smartResults.length}
+              )
             </Text>
-            {filteredServices.length === 0 ? (
+            <SmartSearchResults
+              results={smartResults}
+              loading={smartLoading}
+              isFallback={smartFallback}
+              onSelect={(item) =>
+                openSmartSearchResult(item, {
+                  navigation,
+                  servicesCatalog,
+                  setSelectedServicesCategory,
+                  switchToServicesTab: () => setTabIndex(1),
+                  clearSearch: () => setSearchFilter(''),
+                })
+              }
+            />
+            {filteredServices.length === 0 &&
+            filteredCamps.length === 0 &&
+            filteredCenters.length === 0 &&
+            !smartLoading &&
+            smartResults.length === 0 ? (
               <View style={styles.noSearchWrap}>
                 <Text style={styles.noSearchText}>No healthcare services matching your search</Text>
               </View>
             ) : (
-              filteredServices.map((service) => (
-                <TouchableOpacity
-                  key={service.id}
-                  activeOpacity={0.85}
-                  onPress={() => openService(service)}
-                  style={styles.searchResultCard}
-                >
-                  <Image source={service.image} style={styles.searchResultImg} resizeMode="cover" />
-                  <View style={{ flex: 1, marginHorizontal: 12 }}>
-                    <Text style={styles.searchResultName}>{service.name}</Text>
-                    <Text style={styles.searchResultDur}>⚡ {service.duration ?? '60 mins'}</Text>
-                  </View>
-                  <MaterialIcons name="arrow-forward" size={20} color={AppColors.primaryEmerald} />
-                </TouchableOpacity>
-              ))
+              <>
+                {filteredCenters.map((center) => (
+                  <TouchableOpacity
+                    key={center._id}
+                    activeOpacity={0.85}
+                    onPress={() => setSelectedCenter(center)}
+                    style={styles.searchResultCard}
+                  >
+                    <Image
+                      source={getCenterImageSource(center)}
+                      style={styles.searchResultImg}
+                      resizeMode="cover"
+                    />
+                    <View style={{ flex: 1, marginHorizontal: 12 }}>
+                      <Text style={styles.searchResultName}>{center.name}</Text>
+                      <Text style={styles.searchResultDur} numberOfLines={1}>
+                        Center · {center.location}
+                      </Text>
+                    </View>
+                    <MaterialIcons name="arrow-forward" size={20} color={AppColors.primaryEmerald} />
+                  </TouchableOpacity>
+                ))}
+                {filteredCamps.map((camp) => (
+                  <TouchableOpacity
+                    key={camp.campId}
+                    activeOpacity={0.85}
+                    onPress={() => setSelectedCamp(camp)}
+                    style={styles.searchResultCard}
+                  >
+                    <View style={styles.searchCampIconBox}>
+                      <MaterialIcons name="event-available" size={24} color={AppColors.primaryEmerald} />
+                    </View>
+                    <View style={{ flex: 1, marginHorizontal: 12 }}>
+                      <Text style={styles.searchResultName}>{camp.name}</Text>
+                      <Text style={styles.searchResultDur}>
+                        Free Camp · {camp.location} · {camp.date}
+                      </Text>
+                    </View>
+                    <MaterialIcons name="arrow-forward" size={20} color={AppColors.primaryEmerald} />
+                  </TouchableOpacity>
+                ))}
+                {filteredServices.map((service) => (
+                  <TouchableOpacity
+                    key={service.id}
+                    activeOpacity={0.85}
+                    onPress={() => openService(service)}
+                    style={styles.searchResultCard}
+                  >
+                    <Image source={service.image} style={styles.searchResultImg} resizeMode="cover" />
+                    <View style={{ flex: 1, marginHorizontal: 12 }}>
+                      <Text style={styles.searchResultName}>{service.name}</Text>
+                      <Text style={styles.searchResultDur}>⚡ {service.duration ?? '60 mins'}</Text>
+                    </View>
+                    <MaterialIcons name="arrow-forward" size={20} color={AppColors.primaryEmerald} />
+                  </TouchableOpacity>
+                ))}
+              </>
             )}
           </View>
         ) : (
@@ -507,62 +698,119 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
               onViewAll={() => setTabIndex(1)}
             />
 
-            {upcomingCamps.length > 0 && (
-              <View>
-                <View style={styles.sectionHeader}>
-                  <View style={styles.sectionTitleRow}>
-                    <MaterialIcons name="event-available" size={20} color={AppColors.primaryEmerald} />
-                    <Text style={styles.sectionTitle} numberOfLines={1}>
-                      Upcoming Health Camps
-                    </Text>
-                  </View>
+            <View>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionTitleRow}>
+                  <MaterialIcons name="event-available" size={20} color={AppColors.primaryEmerald} />
+                  <Text style={styles.sectionTitle} numberOfLines={1}>
+                    Upcoming Health Camps
+                  </Text>
                 </View>
+                <TouchableOpacity
+                  onPress={() => navigation.navigate('HealthCamps')}
+                  style={styles.viewAllRow}
+                >
+                  <Text style={styles.viewAllText}>View All</Text>
+                  <MaterialIcons name="arrow-forward" size={16} color={AppColors.primaryEmerald} />
+                </TouchableOpacity>
+              </View>
 
+              {upcomingCamps.length === 0 ? (
+                <TouchableOpacity
+                  activeOpacity={0.88}
+                  onPress={() => navigation.navigate('HealthCamps')}
+                  style={styles.emptyCampBanner}
+                >
+                  <MaterialIcons name="event-available" size={24} color={AppColors.primaryEmerald} />
+                  <View style={{ flex: 1, marginHorizontal: 10 }}>
+                    <Text style={styles.emptyCampTitle}>Free Health Check-up Camps</Text>
+                    <Text style={styles.emptyCampSub}>Tap to view all camps & pre-register free</Text>
+                  </View>
+                  <MaterialIcons name="arrow-forward" size={18} color={AppColors.primaryEmerald} />
+                </TouchableOpacity>
+              ) : (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
                   contentContainerStyle={styles.horizPad}
                 >
-                  {upcomingCamps.map((camp) => (
-                    <View key={camp.campId} style={styles.campCard}>
-                      {camp.imageUrl ? (
-                        <Image
-                          source={{ uri: camp.imageUrl }}
-                          style={styles.campImage}
-                          resizeMode="cover"
-                        />
-                      ) : (
-                        <View style={[styles.campImage, styles.campImagePlaceholder]}>
-                          <MaterialIcons name="event" size={30} color={AppColors.primaryEmerald} />
-                        </View>
-                      )}
-                      <View style={styles.campBody}>
-                        <Text style={styles.campTitle} numberOfLines={2}>
-                          {camp.name}
-                        </Text>
-                        <View style={styles.campMetaRow}>
-                          <MaterialIcons name="calendar-today" size={13} color={AppColors.primaryEmerald} />
-                          <Text style={styles.campMetaText} numberOfLines={1}>
-                            {camp.date}{camp.time ? ` · ${camp.time}` : ''}
-                          </Text>
-                        </View>
-                        <View style={styles.campMetaRow}>
-                          <MaterialIcons name="location-on" size={14} color={AppColors.primaryEmerald} />
-                          <Text style={styles.campMetaText} numberOfLines={1}>
-                            {camp.location}
-                          </Text>
-                        </View>
-                        {!!camp.description && (
-                          <Text style={styles.campDescription} numberOfLines={2}>
-                            {camp.description}
-                          </Text>
+                  {upcomingCamps.map((camp) => {
+                    const isRegistered = registeredCampIds.includes(camp.campId);
+                    return (
+                      <TouchableOpacity
+                        key={camp.campId}
+                        activeOpacity={0.9}
+                        onPress={() => setSelectedCamp(camp)}
+                        style={styles.campCard}
+                        accessibilityRole="button"
+                        accessibilityLabel={`${camp.name}, ${isRegistered ? 'Registered' : 'Register Free'}`}
+                      >
+                        {camp.imageUrl ? (
+                          <Image
+                            source={{ uri: camp.imageUrl }}
+                            style={styles.campImage}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={[styles.campImage, styles.campImagePlaceholder]}>
+                            <MaterialIcons name="event" size={30} color={AppColors.primaryEmerald} />
+                          </View>
                         )}
-                      </View>
-                    </View>
-                  ))}
+                        <View style={styles.campBody}>
+                          <Text style={styles.campTitle} numberOfLines={2}>
+                            {camp.name}
+                          </Text>
+                          <View style={styles.campMetaRow}>
+                            <MaterialIcons name="calendar-today" size={13} color={AppColors.primaryEmerald} />
+                            <Text style={styles.campMetaText} numberOfLines={1}>
+                              {camp.date}{camp.time ? ` · ${camp.time}` : ''}
+                            </Text>
+                          </View>
+                          <View style={styles.campMetaRow}>
+                            <MaterialIcons name="location-on" size={14} color={AppColors.primaryEmerald} />
+                            <Text style={styles.campMetaText} numberOfLines={1}>
+                              {camp.location}
+                            </Text>
+                          </View>
+                          {!!camp.description && (
+                            <Text style={styles.campDescription} numberOfLines={2}>
+                              {camp.description}
+                            </Text>
+                          )}
+                          <View style={styles.campFooterRow}>
+                            <Text style={styles.campCountText} numberOfLines={1}>
+                              {(camp.totalRegistered ?? 0) > 0
+                                ? `${camp.totalRegistered} registered`
+                                : 'Free Check-up'}
+                            </Text>
+                            <View
+                              style={[
+                                styles.campActionPill,
+                                isRegistered && styles.campActionPillRegistered,
+                              ]}
+                            >
+                              <MaterialIcons
+                                name={isRegistered ? 'check-circle' : 'how-to-reg'}
+                                size={13}
+                                color={isRegistered ? AppColors.primaryDark : '#FFFFFF'}
+                              />
+                              <Text
+                                style={[
+                                  styles.campActionText,
+                                  isRegistered && styles.campActionTextRegistered,
+                                ]}
+                              >
+                                {isRegistered ? 'Registered' : 'Register Free'}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })}
                 </ScrollView>
-              </View>
-            )}
+              )}
+            </View>
 
             {/* 6. PATIENT REVIEWS */}
             <PatientReviewsCarousel
@@ -595,7 +843,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                     <TouchableOpacity
                       key={art.id}
                       activeOpacity={0.85}
-                      onPress={() => setSelectedArticle(art)}
+                      onPress={() => openArticle(art)}
                       style={styles.articleCard}
                     >
                       <Image
@@ -682,6 +930,51 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
               })}
             </ScrollView>
 
+            {centers.length > 0 && (
+              <View style={styles.liveCentersWrap}>
+                <Text style={styles.liveCentersSubheading}>Live Care Centers</Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.horizPad}
+                >
+                  {centers.map((center) => (
+                    <TouchableOpacity
+                      key={center._id}
+                      activeOpacity={0.88}
+                      onPress={() => setSelectedCenter(center)}
+                      style={styles.centerCard}
+                    >
+                      <Image
+                        source={getCenterImageSource(center)}
+                        style={styles.centerCardImg}
+                        resizeMode="cover"
+                      />
+                      <View style={styles.centerCardBody}>
+                        <View style={styles.centerCardTopRow}>
+                          <Text style={styles.centerCardTitle} numberOfLines={1}>
+                            {center.name}
+                          </Text>
+                          {typeof center.rating === 'number' && center.rating > 0 && (
+                            <View style={styles.centerRatingPill}>
+                              <MaterialIcons name="star" size={11} color="#F59E0B" />
+                              <Text style={styles.centerRatingText}>
+                                {center.rating.toFixed(1)}
+                              </Text>
+                            </View>
+                          )}
+                        </View>
+                        <Text style={styles.centerCardLoc} numberOfLines={1}>
+                          {center.location}
+                        </Text>
+                        <Text style={styles.centerCardAction}>View details & contact →</Text>
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </View>
+            )}
+
             {/* 8. OUR PARTNERS & NETWORK */}
             <View style={styles.sectionHeader}>
               <View style={styles.sectionTitleRow}>
@@ -692,9 +985,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
               </View>
               <TouchableOpacity
                 onPress={() =>
-                  showToast('Dr Jhatka Medicare — Certified Lucknow Healthcare Network', {
-                    backgroundColor: AppColors.primary,
-                  })
+                  navigation.navigate('PartnerRegistration', { initialTab: 'directory' })
                 }
                 style={styles.viewAllRow}
               >
@@ -708,22 +999,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                 {
                   title: 'Hospitals\nPartners',
                   icon: 'local-hospital',
-                  info: '15+ Top NABH Accredited Partner Hospitals in Lucknow with priority admission.',
+                  type: 'Hospital Partner',
                 },
                 {
                   title: 'Lab\nPartners',
                   icon: 'science',
-                  info: 'NABL Accredited Diagnostics & Pathology Network in Lucknow.',
+                  type: 'Diagnostic Lab',
                 },
                 {
                   title: 'Doctor\nNetwork',
                   icon: 'medical-services',
-                  info: '50+ Verified Senior Specialists & Home Visit Doctors in Lucknow.',
+                  type: 'Doctor',
                 },
                 {
                   title: 'Physiotherapist\nNetwork',
                   icon: 'accessibility-new',
-                  info: 'Certified BPT & MPT Physiotherapists for home rehabilitation in Lucknow.',
+                  type: 'Physiotherapist',
                 },
               ].map((p, idx) => (
                 <TouchableOpacity
@@ -735,7 +1026,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                     } else if (p.title.includes('Physio')) {
                       navigation.navigate('PhysiotherapyService');
                     } else {
-                      showToast(p.info, { backgroundColor: AppColors.primary });
+                      navigation.navigate('PartnerRegistration', {
+                        initialType: p.type,
+                        initialTab: 'directory',
+                      });
                     }
                   }}
                   style={styles.gridMiniCard}
@@ -749,6 +1043,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                 </TouchableOpacity>
               ))}
             </View>
+
+            <TouchableOpacity
+              activeOpacity={0.86}
+              onPress={() => navigation.navigate('PartnerRegistration', { initialTab: 'apply' })}
+              style={styles.partnerJoinStrip}
+            >
+              <MaterialIcons name="handshake" size={18} color={AppColors.primaryDark} />
+              <Text style={styles.partnerJoinText}>
+                Doctor, Physio, Nurse or Hospital? Join our Partner Network
+              </Text>
+              <MaterialIcons name="chevron-right" size={18} color={AppColors.primaryDark} />
+            </TouchableOpacity>
 
             {/* 9. EXPLORE MORE */}
             <View style={styles.sectionHeader}>
@@ -802,6 +1108,81 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                 </TouchableOpacity>
               ))}
             </View>
+
+            {/* CLINIC & CARE GALLERY PREVIEW */}
+            <View style={styles.sectionHeader}>
+              <View style={styles.sectionTitleRow}>
+                <MaterialIcons name="photo-library" size={20} color={AppColors.primaryEmerald} />
+                <Text style={styles.sectionTitle} numberOfLines={1}>
+                  Clinic & Care Gallery
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Gallery')}
+                style={styles.viewAllRow}
+              >
+                <Text style={styles.viewAllText}>View All</Text>
+                <MaterialIcons name="arrow-forward" size={16} color={AppColors.primaryEmerald} />
+              </TouchableOpacity>
+            </View>
+
+            {galleryItems.length === 0 ? (
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => navigation.navigate('Gallery')}
+                style={styles.emptyCampBanner}
+              >
+                <MaterialIcons name="photo-library" size={24} color={AppColors.primaryEmerald} />
+                <View style={{ flex: 1, marginHorizontal: 10 }}>
+                  <Text style={styles.emptyCampTitle}>Explore Clinic & Care Moments</Text>
+                  <Text style={styles.emptyCampSub}>
+                    View real physiotherapy sessions, health camps & patient recovery highlights
+                  </Text>
+                </View>
+                <MaterialIcons name="chevron-right" size={22} color={AppColors.primaryEmerald} />
+              </TouchableOpacity>
+            ) : (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.horizPad}
+              >
+                {galleryItems.map((gItem) => {
+                  const thumb = getGalleryThumbnailUrl(gItem);
+                  const isVideo = gItem.type === 'video';
+                  return (
+                    <TouchableOpacity
+                      key={gItem._id}
+                      activeOpacity={0.86}
+                      onPress={() => navigation.navigate('Gallery', { initialItemId: gItem._id })}
+                      style={styles.galleryPreviewCard}
+                    >
+                      <View style={styles.galleryPreviewMedia}>
+                        {thumb ? (
+                          <Image
+                            source={{ uri: thumb }}
+                            style={styles.galleryPreviewImg}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.galleryVideoBox}>
+                            <MaterialIcons name="videocam" size={26} color="#FFFFFF" />
+                          </View>
+                        )}
+                        {isVideo && (
+                          <View style={styles.galleryPlayBadge}>
+                            <MaterialIcons name="play-circle-filled" size={28} color="#FFFFFF" />
+                          </View>
+                        )}
+                      </View>
+                      <Text style={styles.galleryPreviewTitle} numberOfLines={1}>
+                        {gItem.title?.trim() || (isVideo ? 'Care Video' : 'Clinic Photo')}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            )}
 
             {/* 10. COMPLETE HEALTHCARE SUPPORT BANNER */}
             <TouchableOpacity
@@ -892,6 +1273,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
         onClose={() => setNotifModalVisible(false)}
       />
 
+      <CampRegistrationModal
+        camp={selectedCamp}
+        visible={selectedCamp !== null}
+        isRegistered={selectedCamp ? registeredCampIds.includes(selectedCamp.campId) : false}
+        onClose={() => setSelectedCamp(null)}
+        onRegistered={handleCampRegistered}
+      />
+
+      <CenterDetailModal
+        center={selectedCenter}
+        visible={selectedCenter !== null}
+        onClose={() => setSelectedCenter(null)}
+        onSelectLocation={(locName) => {
+          void selectCity(locName);
+          showToast(`Selected location: ${locName}`, { backgroundColor: AppColors.primary });
+        }}
+        onBookPhysio={() => navigation.navigate('PhysiotherapyService')}
+      />
+
       {/* Article Details Bottom Sheet Modal */}
       <Modal
         visible={selectedArticle !== null}
@@ -916,12 +1316,27 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                 />
                 <Text style={styles.sheetArticleTitle}>{selectedArticle.title}</Text>
                 <Text style={styles.sheetArticleMeta}>
-                  Published: {selectedArticle.date} • Dr Jhatka Medicare Medical Editorial
+                  Published: {selectedArticle.date}
+                  {selectedArticle.readTime ? ` • ${selectedArticle.readTime}` : ''}
+                  {selectedArticle.authorName
+                    ? ` • By ${selectedArticle.authorName}`
+                    : ' • Dr Jhatka Medicare Medical Editorial'}
                 </Text>
                 <View style={styles.sheetDivider} />
                 <Text style={styles.sheetArticleBody}>
                   {selectedArticle.fullContent || selectedArticle.description}
                 </Text>
+                {selectedArticle.faqs && selectedArticle.faqs.length > 0 ? (
+                  <View style={styles.sheetFaqBlock}>
+                    <Text style={styles.sheetFaqHeading}>Frequently Asked Questions</Text>
+                    {selectedArticle.faqs.map((faq, idx) => (
+                      <View key={`${faq.question}_${idx}`} style={styles.sheetFaqCard}>
+                        <Text style={styles.sheetFaqQ}>{faq.question}</Text>
+                        <Text style={styles.sheetFaqA}>{faq.answer}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
                 <TouchableOpacity
                   activeOpacity={0.85}
                   onPress={() => {
@@ -1156,6 +1571,14 @@ const styles = StyleSheet.create({
     height: 50,
     borderRadius: 10,
   },
+  searchCampIconBox: {
+    width: 50,
+    height: 50,
+    borderRadius: 10,
+    backgroundColor: AppColors.mintIconBg,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   searchResultName: {
     fontFamily: FontFamily.bold,
     fontSize: 14,
@@ -1347,6 +1770,66 @@ const styles = StyleSheet.create({
     color: AppColors.textSlate,
     marginTop: 5,
   },
+  campFooterRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 9,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+  },
+  campCountText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10.5,
+    color: AppColors.textMedium,
+    flexShrink: 1,
+    marginRight: 8,
+  },
+  campActionPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: AppColors.primaryEmerald,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  campActionPillRegistered: {
+    backgroundColor: AppColors.mintIconBg,
+    borderWidth: 1,
+    borderColor: AppColors.mintStroke,
+  },
+  campActionText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+    color: '#FFFFFF',
+    marginLeft: 4,
+  },
+  campActionTextRegistered: {
+    color: AppColors.primaryDark,
+  },
+  emptyCampBanner: {
+    marginHorizontal: 16,
+    marginVertical: 4,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: AppColors.mintSoft,
+    borderWidth: 1,
+    borderColor: AppColors.mintStroke,
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  emptyCampTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13.5,
+    color: AppColors.textDark,
+  },
+  emptyCampSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11.5,
+    color: AppColors.textSlate,
+    marginTop: 2,
+  },
   bookNowCard: {
     marginHorizontal: 16,
     marginTop: 14,
@@ -1422,6 +1905,72 @@ const styles = StyleSheet.create({
     color: AppColors.textDark,
     marginLeft: 2,
     flexShrink: 1,
+  },
+  liveCentersWrap: {
+    marginTop: 12,
+  },
+  liveCentersSubheading: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: AppColors.textDark,
+    paddingHorizontal: 16,
+    marginBottom: 8,
+  },
+  centerCard: {
+    width: 218,
+    marginRight: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    overflow: 'hidden',
+    ...createShadow('#000000', 0.05, 8, 2, 2),
+  },
+  centerCardImg: {
+    width: '100%',
+    height: 92,
+    backgroundColor: AppColors.mintBackground,
+  },
+  centerCardBody: {
+    padding: 10,
+  },
+  centerCardTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+  },
+  centerCardTitle: {
+    flex: 1,
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: AppColors.textDark,
+  },
+  centerRatingPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    backgroundColor: '#FEF3C7',
+    borderRadius: 8,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  centerRatingText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10,
+    color: '#92400E',
+  },
+  centerCardLoc: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11.5,
+    color: AppColors.textMedium,
+    marginTop: 3,
+  },
+  centerCardAction: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11,
+    color: AppColors.primaryEmerald,
+    marginTop: 6,
   },
   fourColRow: {
     flexDirection: 'row',
@@ -1638,5 +2187,96 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 15,
     color: '#FFFFFF',
+  },
+  galleryPreviewCard: {
+    width: 154,
+    marginRight: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    overflow: 'hidden',
+    ...createShadow('#000000', 0.04, 6, 2, 2),
+  },
+  galleryPreviewMedia: {
+    position: 'relative',
+    width: '100%',
+    height: 98,
+    backgroundColor: AppColors.mintBackground,
+  },
+  galleryPreviewImg: {
+    width: '100%',
+    height: '100%',
+  },
+  galleryVideoBox: {
+    flex: 1,
+    backgroundColor: '#0F172A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  galleryPlayBadge: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(0,0,0,0.22)',
+  },
+  galleryPreviewTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11.5,
+    color: AppColors.textDark,
+    paddingHorizontal: 9,
+    paddingVertical: 8,
+  },
+  partnerJoinStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 16,
+    marginTop: 10,
+    paddingHorizontal: 13,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: AppColors.mintSoft,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    gap: 8,
+  },
+  partnerJoinText: {
+    flex: 1,
+    fontFamily: FontFamily.bold,
+    fontSize: 11.5,
+    color: AppColors.primaryDark,
+  },
+  sheetFaqBlock: {
+    marginTop: 16,
+  },
+  sheetFaqHeading: {
+    fontFamily: FontFamily.bold,
+    fontSize: 14,
+    color: AppColors.primaryDark,
+    marginBottom: 8,
+  },
+  sheetFaqCard: {
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    padding: 10,
+    marginBottom: 8,
+  },
+  sheetFaqQ: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: AppColors.textDark,
+  },
+  sheetFaqA: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    color: AppColors.textMedium,
+    marginTop: 4,
+    lineHeight: 17,
   },
 });

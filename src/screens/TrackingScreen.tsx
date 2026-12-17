@@ -3,8 +3,10 @@ import {
   ActivityIndicator,
   BackHandler,
   Image,
+  KeyboardAvoidingView,
   Linking,
   Modal,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -16,13 +18,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import * as ImagePicker from 'expo-image-picker';
 import { AppAssets } from '../constants/assets';
 import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { bookingsApi, sumSuccessfulBookingPayments } from '../services/bookingsApi';
 import { formatDdMmmYyyy } from '../utils/dateUtils';
+import { resolveProfilePhone10 } from '../utils/profileUtils';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Tracking'>;
 
@@ -43,14 +48,32 @@ function getSessionStatusStyle(status: string): { bg: string; fg: string } {
 
 export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
   const { booking: initialBooking, isFromConfirmation = false } = route.params;
-  const { setTabIndex, updateBookingStatus, refreshBookings, showToast } = useApp();
+  const {
+    user,
+    healthCard,
+    setTabIndex,
+    updateBookingStatus,
+    markBookingPaid,
+    refreshBookings,
+    showToast,
+  } = useApp();
+  const { startRazorpayCheckout } = useRazorpayCheckout();
   const [booking, setBooking] = useState(initialBooking);
   const [refreshing, setRefreshing] = useState(false);
+  const [payingDue, setPayingDue] = useState(false);
   const [lookupId, setLookupId] = useState('');
   const [lookupLoading, setLookupLoading] = useState(false);
 
   const [cancelModalVisible, setCancelModalVisible] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
+  const [refundMethod, setRefundMethod] = useState<'UPI' | 'Bank Transfer' | 'Original Mode'>('UPI');
+  const [refundDetails, setRefundDetails] = useState('');
+  const [cancelScreenshot, setCancelScreenshot] = useState<{
+    uri: string;
+    name: string;
+    mimeType: string;
+  } | null>(null);
+  const [cancelError, setCancelError] = useState('');
   const [cancelling, setCancelling] = useState(false);
 
   const fetchLiveTracking = useCallback(
@@ -175,32 +198,108 @@ export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
     }
   };
 
+  const openCancelModal = () => {
+    setCancelError('');
+    if (!refundDetails.trim()) {
+      const phone10 = resolveProfilePhone10(user, healthCard);
+      if (phone10) {
+        setRefundDetails(phone10);
+      }
+    }
+    setCancelModalVisible(true);
+  };
+
+  const handlePickCancelScreenshot = async (source: 'camera' | 'gallery') => {
+    try {
+      if (source === 'camera') {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setCancelError('Camera permission is required to capture screenshot.');
+          return;
+        }
+        const res = await ImagePicker.launchCameraAsync({
+          mediaTypes: ['images'],
+          quality: 0.85,
+        });
+        if (!res.canceled && res.assets[0]) {
+          const asset = res.assets[0];
+          setCancelScreenshot({
+            uri: asset.uri,
+            name: asset.fileName || `cancel_${Date.now()}.jpg`,
+            mimeType: asset.mimeType || 'image/jpeg',
+          });
+          setCancelError('');
+        }
+      } else {
+        const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+        if (!perm.granted) {
+          setCancelError('Gallery permission is required to pick screenshot.');
+          return;
+        }
+        const res = await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          quality: 0.85,
+        });
+        if (!res.canceled && res.assets[0]) {
+          const asset = res.assets[0];
+          setCancelScreenshot({
+            uri: asset.uri,
+            name: asset.fileName || `cancel_${Date.now()}.jpg`,
+            mimeType: asset.mimeType || 'image/jpeg',
+          });
+          setCancelError('');
+        }
+      }
+    } catch {
+      setCancelError('Unable to select screenshot image.');
+    }
+  };
+
   const handleSubmitCancel = async () => {
     if (!cancelReason.trim()) {
-      showToast('Please mention reason for cancellation.', { backgroundColor: AppColors.error });
+      setCancelError('Please enter a reason for cancellation.');
       return;
     }
+    if (!refundDetails.trim()) {
+      setCancelError(
+        refundMethod === 'UPI'
+          ? 'Please enter your UPI ID or registered phone number for refund.'
+          : 'Please enter your refund account / reference details.'
+      );
+      return;
+    }
+    if (!cancelScreenshot) {
+      setCancelError('Please attach a payment/booking screenshot (required by server).');
+      return;
+    }
+
+    setCancelError('');
     setCancelling(true);
     try {
       const res = await bookingsApi.cancelBooking({
         bookingId: booking.id,
         reason: cancelReason.trim(),
+        refundMethod,
+        refundDetails: refundDetails.trim(),
+        screenshot: cancelScreenshot,
       });
-      if (!res?.success) {
-        throw new Error(res?.message || 'Unable to submit cancellation request.');
+      if (res?.success === false) {
+        throw new Error(res.message || res.error || 'Unable to submit cancellation request.');
       }
       setCancelModalVisible(false);
       setCancelReason('');
-      updateBookingStatus(booking.id, 'Cancelled');
-      setBooking((prev) => ({ ...prev, status: 'Cancelled' }));
-      refreshBookings();
-      showToast(res.message || 'Cancellation request submitted.', {
+      setRefundDetails('');
+      setCancelScreenshot(null);
+      updateBookingStatus(booking.id, 'Cancellation Requested');
+      setBooking((prev) => ({ ...prev, status: 'Cancellation Requested' }));
+      void refreshBookings();
+      showToast(res?.message || 'Cancellation request submitted successfully!', {
         backgroundColor: AppColors.primary,
       });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : 'Cancellation failed.', {
-        backgroundColor: AppColors.error,
-      });
+      const msg = err instanceof Error ? err.message : 'Cancellation failed.';
+      setCancelError(msg);
+      showToast(msg, { backgroundColor: AppColors.error });
     } finally {
       setCancelling(false);
     }
@@ -223,7 +322,7 @@ export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
     return () => sub.remove();
   }, [handleBack]);
 
-  const isCancelled = (booking.status || '').toLowerCase() === 'cancelled';
+  const isCancelled = (booking.status || '').toLowerCase().includes('cancel');
 
   const getStepIndex = () => {
     if (isCancelled) return 0;
@@ -274,6 +373,50 @@ export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
     booking.balanceDue !== undefined
       ? Math.max(0, booking.balanceDue)
       : Math.max(0, totalAmount - paidAmount);
+
+  const handlePayRemainingDue = async () => {
+    if (payingDue || remainingDue <= 0) return;
+    setPayingDue(true);
+    try {
+      const rzp = await startRazorpayCheckout({
+        bookingId: booking.id,
+        amount: remainingDue,
+        patientName: booking.patientName || user.name || 'Patient',
+        patientPhone:
+          booking.patientPhone?.replace(/\D/g, '').slice(-10) ||
+          resolveProfilePhone10(user, healthCard),
+        patientEmail: user.email,
+        description: `Balance Payment - ${booking.serviceName} (${booking.id})`,
+      });
+
+      if (!rzp.success) {
+        showToast(rzp.error || 'Payment was not completed.', {
+          backgroundColor: AppColors.error,
+        });
+        return;
+      }
+
+      const newPaid = paidAmount + remainingDue;
+      markBookingPaid(booking.id, newPaid, 'UPI', { syncPaymentRecord: true });
+      setBooking((prev) => ({
+        ...prev,
+        amountPaid: newPaid,
+        balanceDue: 0,
+        paymentStatus: 'Paid',
+        paymentMethod: 'Razorpay',
+      }));
+      await Promise.all([fetchLiveTracking(booking.id), refreshBookings()]);
+      showToast(`₹${Math.round(remainingDue)} payment recorded successfully!`, {
+        backgroundColor: AppColors.primaryDark,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to complete payment.', {
+        backgroundColor: AppColors.error,
+      });
+    } finally {
+      setPayingDue(false);
+    }
+  };
 
   return (
     <SafeAreaView style={styles.container}>
@@ -391,6 +534,25 @@ export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
               {booking.paymentStatus || booking.paymentMethod || 'Pending'}
             </Text>
           </View>
+          {remainingDue > 0 && !isCancelled && (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={payingDue}
+              onPress={() => void handlePayRemainingDue()}
+              style={styles.payDueBtn}
+            >
+              {payingDue ? (
+                <ActivityIndicator size="small" color="#FFFFFF" />
+              ) : (
+                <>
+                  <MaterialIcons name="payment" size={16} color="#FFFFFF" />
+                  <Text style={styles.payDueBtnText}>
+                    Pay Due Balance • ₹{Math.round(remainingDue)}
+                  </Text>
+                </>
+              )}
+            </TouchableOpacity>
+          )}
         </View>
 
         <View style={{ height: 18 }} />
@@ -581,7 +743,7 @@ export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
 
         {!isCancelled && booking.status !== 'Completed' && (
           <TouchableOpacity
-            onPress={() => setCancelModalVisible(true)}
+            onPress={openCancelModal}
             style={styles.cancelOutlineBtn}
           >
             <MaterialIcons name="cancel-schedule-send" size={18} color={AppColors.error} />
@@ -597,42 +759,144 @@ export const TrackingScreen: React.FC<Props> = ({ navigation, route }) => {
         animationType="fade"
         onRequestClose={() => setCancelModalVisible(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardAvoidingView
+          style={styles.modalBackdrop}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        >
           <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Cancel Booking {booking.id}</Text>
-            <Text style={styles.modalSub}>
-              Please tell us the reason for cancellation so our team can assist or process refund.
-            </Text>
-            <TextInput
-              value={cancelReason}
-              onChangeText={setCancelReason}
-              placeholder="Reason for cancellation..."
-              placeholderTextColor={AppColors.textLight}
-              multiline
-              numberOfLines={3}
-              style={styles.modalInput}
-            />
-            <View style={styles.modalActions}>
-              <TouchableOpacity
-                onPress={() => setCancelModalVisible(false)}
-                style={styles.modalCancelBtn}
-              >
-                <Text style={styles.modalCancelText}>Keep Booking</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                onPress={handleSubmitCancel}
-                disabled={cancelling}
-                style={styles.modalConfirmBtn}
-              >
-                {cancelling ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
-                ) : (
-                  <Text style={styles.modalConfirmText}>Submit Cancel</Text>
-                )}
-              </TouchableOpacity>
-            </View>
+            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+              <Text style={styles.modalTitle}>Cancel Booking {booking.id}</Text>
+              <Text style={styles.modalSub}>
+                Provide cancellation reason, refund details, and payment/booking screenshot.
+              </Text>
+
+              <View style={styles.cancelChipsWrap}>
+                {['Schedule Changed', 'Booked by Mistake', 'Found Alternative'].map((preset) => (
+                  <TouchableOpacity
+                    key={preset}
+                    onPress={() => setCancelReason(preset)}
+                    style={[
+                      styles.cancelPresetChip,
+                      cancelReason === preset && styles.cancelPresetChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.cancelPresetText,
+                        cancelReason === preset && { color: '#FFFFFF' },
+                      ]}
+                    >
+                      {preset}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TextInput
+                value={cancelReason}
+                onChangeText={setCancelReason}
+                placeholder="Reason for cancellation..."
+                placeholderTextColor={AppColors.textLight}
+                multiline
+                numberOfLines={2}
+                style={styles.modalInput}
+              />
+
+              <Text style={styles.modalFieldLabel}>Refund Method</Text>
+              <View style={styles.refundMethodRow}>
+                {(['UPI', 'Bank Transfer', 'Original Mode'] as const).map((method) => (
+                  <TouchableOpacity
+                    key={method}
+                    onPress={() => setRefundMethod(method)}
+                    style={[
+                      styles.refundMethodChip,
+                      refundMethod === method && styles.refundMethodChipActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.refundMethodText,
+                        refundMethod === method && { color: '#FFFFFF' },
+                      ]}
+                    >
+                      {method}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </View>
+
+              <TextInput
+                value={refundDetails}
+                onChangeText={setRefundDetails}
+                placeholder={
+                  refundMethod === 'UPI'
+                    ? 'UPI ID / GPay / PhonePe Number'
+                    : refundMethod === 'Bank Transfer'
+                    ? 'Account Number & IFSC Code'
+                    : 'Payment Reference / Notes'
+                }
+                placeholderTextColor={AppColors.textLight}
+                style={styles.modalSingleInput}
+              />
+
+              <Text style={styles.modalFieldLabel}>Payment / Booking Screenshot *</Text>
+              <View style={styles.screenshotPickerRow}>
+                <TouchableOpacity
+                  onPress={() => void handlePickCancelScreenshot('gallery')}
+                  style={styles.screenshotPickBtn}
+                >
+                  <MaterialIcons name="photo-library" size={16} color={AppColors.primaryDark} />
+                  <Text style={styles.screenshotPickText}>Pick Gallery</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => void handlePickCancelScreenshot('camera')}
+                  style={styles.screenshotPickBtn}
+                >
+                  <MaterialIcons name="photo-camera" size={16} color={AppColors.primaryDark} />
+                  <Text style={styles.screenshotPickText}>Take Photo</Text>
+                </TouchableOpacity>
+              </View>
+
+              {cancelScreenshot ? (
+                <View style={styles.screenshotPreviewRow}>
+                  <Image
+                    source={{ uri: cancelScreenshot.uri }}
+                    style={styles.screenshotThumb}
+                  />
+                  <Text style={styles.screenshotName} numberOfLines={1}>
+                    {cancelScreenshot.name}
+                  </Text>
+                  <TouchableOpacity onPress={() => setCancelScreenshot(null)}>
+                    <MaterialIcons name="close" size={18} color={AppColors.error} />
+                  </TouchableOpacity>
+                </View>
+              ) : null}
+
+              {cancelError ? <Text style={styles.cancelErrorText}>{cancelError}</Text> : null}
+
+              <View style={styles.modalActions}>
+                <TouchableOpacity
+                  disabled={cancelling}
+                  onPress={() => setCancelModalVisible(false)}
+                  style={styles.modalCancelBtn}
+                >
+                  <Text style={styles.modalCancelText}>Keep Booking</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  onPress={() => void handleSubmitCancel()}
+                  disabled={cancelling}
+                  style={[styles.modalConfirmBtn, cancelling && { opacity: 0.7 }]}
+                >
+                  {cancelling ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.modalConfirmText}>Submit Cancel</Text>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -767,6 +1031,21 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.semiBold,
     fontSize: 12,
     color: AppColors.textDark,
+  },
+  payDueBtn: {
+    marginTop: 8,
+    backgroundColor: AppColors.primaryEmerald,
+    borderRadius: 10,
+    paddingVertical: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  payDueBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: '#FFFFFF',
+    marginLeft: 6,
   },
   timelineRow: {
     flexDirection: 'row',
@@ -1004,6 +1283,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderRadius: 18,
     padding: 18,
+    maxHeight: '88%',
   },
   modalTitle: {
     fontFamily: FontFamily.bold,
@@ -1026,7 +1306,81 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: AppColors.textDark,
     textAlignVertical: 'top',
-    minHeight: 74,
+    minHeight: 68,
+    marginBottom: 10,
+  },
+  modalSingleInput: {
+    borderWidth: 1,
+    borderColor: AppColors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontFamily: FontFamily.regular,
+    fontSize: 13,
+    color: AppColors.textDark,
+    marginBottom: 10,
+  },
+  modalFieldLabel: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: AppColors.textDark,
+    marginBottom: 6,
+  },
+  cancelChipsWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 6,
+    marginBottom: 10,
+  },
+  cancelPresetChip: {
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  cancelPresetChipActive: { backgroundColor: AppColors.primaryDark },
+  cancelPresetText: { fontFamily: FontFamily.semiBold, fontSize: 11.5, color: AppColors.textDark },
+  refundMethodRow: { flexDirection: 'row', gap: 6, marginBottom: 10 },
+  refundMethodChip: {
+    flex: 1,
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 10,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  refundMethodChipActive: { backgroundColor: AppColors.primaryDark },
+  refundMethodText: { fontFamily: FontFamily.semiBold, fontSize: 11, color: AppColors.textDark },
+  screenshotPickerRow: { flexDirection: 'row', gap: 8, marginBottom: 8 },
+  screenshotPickBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 10,
+    paddingVertical: 9,
+  },
+  screenshotPickText: { fontFamily: FontFamily.bold, fontSize: 12, color: AppColors.primaryDark },
+  screenshotPreviewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: AppColors.mintBackground,
+    borderRadius: 10,
+    padding: 8,
+    marginBottom: 8,
+  },
+  screenshotThumb: { width: 38, height: 38, borderRadius: 6, backgroundColor: '#E5E7EB' },
+  screenshotName: { flex: 1, fontFamily: FontFamily.medium, fontSize: 12, color: AppColors.textDark },
+  cancelErrorText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12,
+    color: AppColors.error,
+    marginTop: 2,
+    marginBottom: 4,
   },
   modalActions: {
     flexDirection: 'row',

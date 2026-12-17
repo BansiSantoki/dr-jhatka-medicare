@@ -1,3 +1,4 @@
+import { AppEnv } from '../config/env';
 import { BackendPatientProfile, UserModel } from '../types/models';
 import { apiRequest } from './apiClient';
 
@@ -73,12 +74,39 @@ export function mapBackendPatientToUser(
     mongoId,
     patientId: patientCode,
     familyId: patient.familyId,
-    photo: patient.photo || patient.avatar || undefined,
+    photo: (() => {
+      const raw = (patient.photo || patient.avatar || '').trim();
+      if (!raw) return undefined;
+      if (/^(https?:\/\/|data:)/i.test(raw)) return raw;
+      return `${AppEnv.webBaseUrl}${raw.startsWith('/') ? raw : `/${raw}`}`;
+    })(),
     cardStatus: patient.cardStatus,
+    qrToken: patient.qrToken,
+    cardVersion: patient.cardVersion,
+    cardDeactivatedAt: patient.cardDeactivatedAt,
+    cardDeactivationReason: patient.cardDeactivationReason,
     bloodGroup: patient.bloodGroup,
     age: patient.age,
     gender: patient.gender,
+    pincode: patient.pincode,
+    whatsappNumber: normalizePhone(patient.whatsappNumber),
+    notificationPreferences: patient.notificationPreferences,
   };
+}
+
+export interface UpdatePatientProfilePayload {
+  mobile: string;
+  age: number;
+  gender: string;
+  address?: string;
+  pincode?: string;
+  whatsappNumber?: string;
+}
+
+export interface UpdatePatientProfileResponse {
+  success: boolean;
+  message?: string;
+  patient?: BackendPatientProfile;
 }
 
 export const authApi = {
@@ -93,6 +121,7 @@ export const authApi = {
   async getPatientSession(): Promise<PatientSessionResponse> {
     return apiRequest<PatientSessionResponse>('/auth/patient-session', {
       method: 'GET',
+      skipSessionResetOn401: true,
     });
   },
 
@@ -120,5 +149,15 @@ export const authApi = {
         skipAuth: true,
       }
     );
+  },
+
+  async updatePatientProfile(
+    payload: UpdatePatientProfilePayload
+  ): Promise<UpdatePatientProfileResponse> {
+    return apiRequest<UpdatePatientProfileResponse>('/patient/profile', {
+      method: 'PATCH',
+      body: payload,
+      skipSessionResetOn401: true,
+    });
   },
 };

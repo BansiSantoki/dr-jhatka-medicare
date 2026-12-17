@@ -18,14 +18,39 @@ import { AppColors } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
-import { healthCardApi } from '../services/healthCardApi';
+import { EditProfileModal } from '../components/EditProfileModal';
+import { NotificationPreferences } from '../types/models';
+import { extractPhone10 } from '../utils/profileUtils';
+
+const PREF_ROWS: {
+  key: keyof NotificationPreferences;
+  icon: React.ComponentProps<typeof MaterialIcons>['name'];
+  label: string;
+}[] = [
+  { key: 'reminders', icon: 'notifications-active', label: 'Appointment Reminders' },
+  { key: 'whatsapp', icon: 'chat', label: 'WhatsApp Updates' },
+  { key: 'email', icon: 'email', label: 'Email Alerts' },
+  { key: 'sms', icon: 'sms', label: 'SMS Alerts' },
+  { key: 'offers', icon: 'local-offer', label: 'Health Camps & Offers' },
+];
 
 export const ProfileScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { user, logout, showToast } = useApp();
+  const {
+    user,
+    isLoggedIn,
+    logout,
+    notificationPreferences,
+    updateNotificationPreferences,
+    showToast,
+  } = useApp();
+  const [editProfileVisible, setEditProfileVisible] = useState(false);
   const [settingsVisible, setSettingsVisible] = useState(false);
   const [logoutVisible, setLogoutVisible] = useState(false);
-  const [notificationsEnabled, setNotificationsEnabled] = useState(true);
+
+  const profilePhone10 = extractPhone10(user.phone);
+  const isProfileIncomplete =
+    isLoggedIn && (!profilePhone10 || !user.age || !user.gender);
 
   const menuItems: Array<{
     icon: React.ComponentProps<typeof MaterialIcons>['name'];
@@ -35,6 +60,11 @@ export const ProfileScreen: React.FC = () => {
     iconColor?: string;
     showChevron?: boolean;
   }> = [
+    {
+      icon: 'edit',
+      title: 'Edit / Complete Profile',
+      onPress: () => setEditProfileVisible(true),
+    },
     {
       icon: 'badge',
       title: 'Free Digital Health Card',
@@ -116,9 +146,48 @@ export const ProfileScreen: React.FC = () => {
           {!user.email.trim() && !user.phone.trim() && (
             <Text style={styles.unknownContact}>Unknown</Text>
           )}
+          {Boolean(user.age || user.gender || user.bloodGroup || user.pincode) && (
+            <Text style={styles.metaText}>
+              {[
+                user.age ? `${user.age} yrs` : '',
+                user.gender || '',
+                user.bloodGroup ? `Blood: ${user.bloodGroup}` : '',
+                user.pincode ? `PIN: ${user.pincode}` : '',
+              ]
+                .filter(Boolean)
+                .join(' • ')}
+            </Text>
+          )}
+          <TouchableOpacity
+            activeOpacity={0.85}
+            onPress={() => setEditProfileVisible(true)}
+            style={styles.editProfilePill}
+          >
+            <MaterialIcons name="edit" size={14} color={AppColors.primaryDark} />
+            <Text style={styles.editProfilePillText}>Edit Profile</Text>
+          </TouchableOpacity>
         </View>
 
-        <View style={{ height: 28 }} />
+        {isProfileIncomplete && (
+          <TouchableOpacity
+            activeOpacity={0.88}
+            onPress={() => setEditProfileVisible(true)}
+            style={styles.completeBanner}
+          >
+            <View style={styles.completeBannerIcon}>
+              <MaterialIcons name="person-add-alt-1" size={20} color="#92400E" />
+            </View>
+            <View style={{ flex: 1, marginHorizontal: 10 }}>
+              <Text style={styles.completeBannerTitle}>Complete Your Profile</Text>
+              <Text style={styles.completeBannerSub}>
+                Add your mobile number, age & gender for instant bookings.
+              </Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={20} color="#92400E" />
+          </TouchableOpacity>
+        )}
+
+        <View style={{ height: 22 }} />
 
         {menuItems.map((it) => (
           <TouchableOpacity
@@ -158,6 +227,12 @@ export const ProfileScreen: React.FC = () => {
         </TouchableOpacity>
       </ScrollView>
 
+      <EditProfileModal
+        visible={editProfileVisible}
+        isIncompleteProfile={isProfileIncomplete}
+        onClose={() => setEditProfileVisible(false)}
+      />
+
       {/* Settings Bottom Sheet Modal */}
       <Modal
         visible={settingsVisible}
@@ -173,38 +248,28 @@ export const ProfileScreen: React.FC = () => {
           />
           <View style={styles.sheetCard}>
             <Text style={styles.sheetTitle}>App Settings</Text>
-            <View style={styles.settingRow}>
-              <MaterialIcons name="notifications-active" size={22} color={AppColors.textDark} />
-              <Text style={styles.settingLabel}>Notifications</Text>
-              <Switch
-                value={notificationsEnabled}
-                onValueChange={async (val) => {
-                  setNotificationsEnabled(val);
-                  if (user.patientId) {
-                    try {
-                      await healthCardApi.updateHealthCardProfile({
-                        patientId: user.patientId,
-                        notificationPreferences: {
-                          reminders: val,
-                          whatsapp: val,
-                          email: val,
-                          sms: val,
-                          offers: val,
-                        },
-                      });
+            {PREF_ROWS.map((row) => (
+              <View key={row.key} style={styles.settingRow}>
+                <MaterialIcons name={row.icon} size={20} color={AppColors.textDark} />
+                <Text style={styles.settingLabel}>{row.label}</Text>
+                <Switch
+                  value={notificationPreferences[row.key]}
+                  onValueChange={(val) => {
+                    void (async () => {
+                      const synced = await updateNotificationPreferences({ [row.key]: val });
                       showToast(
-                        val ? 'Notifications enabled & synced.' : 'Notifications paused.',
+                        synced
+                          ? `${row.label} ${val ? 'enabled' : 'paused'} & synced.`
+                          : `${row.label} ${val ? 'enabled' : 'paused'} on this device.`,
                         { backgroundColor: AppColors.primary }
                       );
-                    } catch {
-                      // Best-effort backend sync
-                    }
-                  }
-                }}
-                trackColor={{ false: AppColors.border, true: AppColors.mintStroke }}
-                thumbColor={notificationsEnabled ? AppColors.primaryDark : '#F4F4F5'}
-              />
-            </View>
+                    })();
+                  }}
+                  trackColor={{ false: AppColors.border, true: AppColors.mintStroke }}
+                  thumbColor={notificationPreferences[row.key] ? AppColors.primaryDark : '#F4F4F5'}
+                />
+              </View>
+            ))}
             <View style={styles.settingRow}>
               <MaterialIcons name="language" size={22} color={AppColors.textDark} />
               <Text style={styles.settingLabel}>Language</Text>
@@ -317,6 +382,59 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: AppColors.textLight,
     marginTop: 4,
+  },
+  metaText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 12,
+    color: AppColors.textSlate,
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  editProfilePill: {
+    marginTop: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: AppColors.mintIconBg,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  editProfilePillText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12,
+    color: AppColors.primaryDark,
+    marginLeft: 5,
+  },
+  completeBanner: {
+    marginTop: 18,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 14,
+    padding: 12,
+  },
+  completeBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: '#FDE68A',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  completeBannerTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13.5,
+    color: '#92400E',
+  },
+  completeBannerSub: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11.5,
+    color: '#B45309',
+    marginTop: 2,
   },
   menuCard: {
     flexDirection: 'row',

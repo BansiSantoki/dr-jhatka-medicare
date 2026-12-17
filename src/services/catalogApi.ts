@@ -303,10 +303,151 @@ function mapCategoryLabel(rawType: string): string {
   return 'Healthcare';
 }
 
+export interface BackendSearchResult {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: string;
+  type: 'service' | 'condition' | 'department' | 'category' | 'package' | string;
+  url: string;
+  isRelated?: boolean;
+}
+
+export interface SmartSearchResponse {
+  query: string;
+  isFallback: boolean;
+  results: BackendSearchResult[];
+}
+
+export interface BackendCenterItem {
+  _id: string;
+  name: string;
+  subtitle?: string;
+  location: string;
+  googleMapPin?: string;
+  mobileNumber?: string;
+  whatsappNumber?: string;
+  numbers?: string[];
+  openTime?: string;
+  closeTime?: string;
+  closedDays?: string[];
+  rating?: number;
+  experience?: string;
+  features?: string[];
+  treatments?: string[];
+  equipment?: string[];
+  homeVisitAvailable?: boolean;
+  serviceRadius?: number;
+  homeVisitCharges?: number;
+  sessionDuration?: number;
+  isActive?: boolean;
+  isArchived?: boolean;
+  imageFileId?: string;
+  coverBanner?: string;
+  logo?: string;
+  gallery?: string[];
+  createdAt?: string;
+}
+
+export interface BackendHomeCareServiceDetail extends BackendHomeCareService {
+  actualBookingCount?: number;
+}
+
+export interface BackendStaffMember {
+  _id: string;
+  name: string;
+  role: string;
+  image?: string;
+  imageFileId?: string;
+  description?: string;
+  mobile?: string;
+  whatsapp?: string;
+  zone?: string;
+  experience?: string;
+  qualification?: string;
+  rating?: string;
+  status?: 'Active' | 'Busy' | 'Offline' | string;
+}
+
+export function getStaffImageSource(member: BackendStaffMember): ImageSourcePropType {
+  return resolveBackendImage(member.image, member.imageFileId, AppAssets.partnerAvatar);
+}
+
+export function getCenterImageSource(center: BackendCenterItem): ImageSourcePropType {
+  return resolveBackendImage(
+    center.coverBanner || center.logo || center.gallery?.[0],
+    center.imageFileId,
+    AppAssets.locGomtiNagar
+  );
+}
+
 export const catalogApi = {
+  async smartSearch(query: string): Promise<SmartSearchResponse> {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      return { query: '', isFallback: false, results: [] };
+    }
+    const res = await apiRequest<{
+      success: boolean;
+      query?: string;
+      isFallback?: boolean;
+      results?: BackendSearchResult[];
+    }>(`/search?q=${encodeURIComponent(trimmed)}`, {
+      method: 'GET',
+      skipAuth: true,
+      skipSessionResetOn401: true,
+    });
+    return {
+      query: res?.query ?? trimmed,
+      isFallback: Boolean(res?.isFallback),
+      results: Array.isArray(res?.results) ? res.results : [],
+    };
+  },
+
   async getCategories(): Promise<BackendCategory[]> {
     const res = await apiRequest<BackendCategory[]>('/categories', { method: 'GET', skipAuth: true });
     return Array.isArray(res) ? res : [];
+  },
+
+  async getCenters(): Promise<BackendCenterItem[]> {
+    const res = await apiRequest<
+      BackendCenterItem[] | { centers?: BackendCenterItem[]; data?: BackendCenterItem[] }
+    >('/centers', {
+      method: 'GET',
+      skipAuth: true,
+      skipSessionResetOn401: true,
+    });
+    const list = Array.isArray(res)
+      ? res
+      : Array.isArray(res?.centers)
+        ? res.centers
+        : Array.isArray(res?.data)
+          ? res.data
+          : [];
+    return list.filter((c) => c && c.isActive !== false && c.isArchived !== true);
+  },
+
+  async getCenterById(id: string): Promise<BackendCenterItem | null> {
+    const trimmed = id.trim();
+    if (!trimmed) return null;
+    try {
+      const res = await apiRequest<BackendCenterItem | { center?: BackendCenterItem }>(
+        `/centers/${encodeURIComponent(trimmed)}`,
+        {
+          method: 'GET',
+          skipAuth: true,
+          skipSessionResetOn401: true,
+        }
+      );
+      if (res && typeof res === 'object') {
+        if ('center' in res && res.center?._id) return res.center;
+        if ('_id' in res && res._id) return res;
+      }
+    } catch {
+      // Fallback to list lookup if single-item GET is unsupported
+    }
+    const all = await catalogApi.getCenters().catch(() => []);
+    return all.find((c) => c._id === trimmed) ?? null;
   },
 
   async getDoctors(categoryId?: string): Promise<BackendDoctor[]> {
@@ -522,16 +663,25 @@ export const catalogApi = {
       const originalPrice = hc.price > price ? hc.price : Math.round(price * 1.25);
       const category = hc.category === 'nursing-care' ? 'Nursing Care' : 'Home Care';
       const meta = fallbackImageForCategory(`${category} ${hc.name}`);
+      const discountBadge =
+        hc.hasOffer && hc.discountValue && hc.discountValue > 0
+          ? hc.discountType === 'Percentage'
+            ? `${hc.discountValue}% OFF`
+            : `Save ₹${hc.discountValue}`
+          : undefined;
       return {
         id: hc._id,
+        slug: hc.slug,
         name: hc.name,
         category,
         shortDescription: hc.shortDescription || hc.name,
         fullDescription: hc.fullDescription || hc.shortDescription || hc.name,
         rating: hc.rating || 4.8,
         reviewCount: hc.reviewCount || 120,
+        actualBookingCount: hc.verifiedBookingsCount,
         basePrice: price,
         originalPrice,
+        discountBadge,
         unit: hc.priceUnit || 'day',
         image: resolveBackendImage(hc.mainImage, undefined, meta.image),
         imageKey: meta.imageKey,
@@ -580,6 +730,8 @@ export const catalogApi = {
       return {
         ...core,
         id: hcCategoryMatch?._id || core.id,
+        slug: hcCategoryMatch?.slug,
+        actualBookingCount: hcCategoryMatch?.verifiedBookingsCount,
         basePrice:
           hcCategoryMatch?.effectivePrice ??
           hcCategoryMatch?.price ??
@@ -605,5 +757,33 @@ export const catalogApi = {
     }
 
     return merged;
+  },
+
+  async getHomeCareServiceBySlug(slug: string): Promise<BackendHomeCareServiceDetail | null> {
+    const trimmed = slug.trim();
+    if (!trimmed) return null;
+    const res = await apiRequest<{ success: boolean; data?: BackendHomeCareServiceDetail }>(
+      `/home-care/services/${encodeURIComponent(trimmed)}`,
+      {
+        method: 'GET',
+        skipAuth: true,
+        skipSessionResetOn401: true,
+      }
+    );
+    return res?.success && res.data ? res.data : null;
+  },
+
+  async getStaff(): Promise<BackendStaffMember[]> {
+    const res = await apiRequest<
+      BackendStaffMember[] | { staff?: BackendStaffMember[]; data?: BackendStaffMember[] }
+    >('/staff', {
+      method: 'GET',
+      skipAuth: true,
+      skipSessionResetOn401: true,
+    });
+    if (Array.isArray(res)) return res;
+    if (Array.isArray(res?.staff)) return res.staff;
+    if (Array.isArray(res?.data)) return res.data;
+    return [];
   },
 };

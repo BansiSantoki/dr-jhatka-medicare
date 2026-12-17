@@ -13,14 +13,17 @@ export interface ServicePackage {
 
 export interface ServiceModel {
   id: string;
+  slug?: string;
   name: string;
   category: string;
   shortDescription: string;
   fullDescription: string;
   rating: number;
   reviewCount: number;
+  actualBookingCount?: number;
   basePrice: number;
   originalPrice: number;
+  discountBadge?: string;
   unit: string;
   image: ImageSourcePropType;
   imageKey: string;
@@ -133,6 +136,14 @@ export interface BookingModel {
   activityLogs?: BookingActivityLog[];
 }
 
+export interface NotificationPreferences {
+  whatsapp: boolean;
+  email: boolean;
+  sms: boolean;
+  reminders: boolean;
+  offers: boolean;
+}
+
 export interface UserModel {
   name: string;
   email: string;
@@ -144,9 +155,16 @@ export interface UserModel {
   familyId?: string;
   photo?: string;
   cardStatus?: string;
+  qrToken?: string;
+  cardVersion?: number;
+  cardDeactivatedAt?: string;
+  cardDeactivationReason?: string;
   bloodGroup?: string;
   age?: number;
   gender?: string;
+  pincode?: string;
+  whatsappNumber?: string;
+  notificationPreferences?: Partial<NotificationPreferences>;
 }
 
 export interface BackendPatientProfile {
@@ -157,15 +175,22 @@ export interface BackendPatientProfile {
   name?: string;
   email?: string;
   mobile?: string;
+  whatsappNumber?: string;
+  pincode?: string;
   photo?: string;
   avatar?: string;
   cardStatus?: 'ACTIVE' | 'INACTIVE' | string;
+  qrToken?: string;
+  cardVersion?: number;
+  cardDeactivatedAt?: string;
+  cardDeactivationReason?: string;
   bloodGroup?: string;
   age?: number;
   gender?: string;
   city?: string;
   address?: string;
   profileComplete?: boolean;
+  notificationPreferences?: Partial<NotificationPreferences>;
 }
 
 export interface HealthCardFamilyMember {
@@ -175,6 +200,7 @@ export interface HealthCardFamilyMember {
   age: number;
   gender: string;
   bloodGroup: string;
+  mobile?: string;
 }
 
 export interface HealthRecordItem {
@@ -184,6 +210,12 @@ export interface HealthRecordItem {
   date: string; // ISO string
   doctorOrLab: string;
   notes: string;
+  fileUrl?: string;
+  downloadUrl?: string;
+  prescriptionId?: string;
+  fileType?: string;
+  fileName?: string;
+  status?: string;
 }
 
 export interface HealthCardModel {
@@ -199,6 +231,9 @@ export interface HealthCardModel {
   issueDate: string;
   validUntil: string;
   isVerified: boolean;
+  cardStatus?: string;
+  qrToken?: string;
+  cardDeactivationReason?: string;
   familyMembers: HealthCardFamilyMember[];
   healthRecords: HealthRecordItem[];
 }
@@ -236,6 +271,9 @@ export interface HealthArticleItem {
   description: string;
   fullContent?: string;
   date: string;
+  readTime?: string;
+  faqs?: { question: string; answer: string }[];
+  views?: number;
   image: ImageSourcePropType;
   imageUrl?: string;
   authorName?: string;

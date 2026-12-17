@@ -20,6 +20,8 @@ import { AppAssets } from '../constants/assets';
 import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useRecaptcha } from '../context/RecaptchaContext';
+import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { bookingsApi } from '../services/bookingsApi';
@@ -123,6 +125,7 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
     : 0;
 
   const { user, healthCard, selectedCity, addBooking, markBookingPaid, showToast } = useApp();
+  const { requestRecaptchaToken } = useRecaptcha();
   const { startRazorpayCheckout } = useRazorpayCheckout();
   const insets = useSafeAreaInsets();
 
@@ -140,7 +143,7 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
     user.name && user.name !== 'Patient' ? user.name : healthCard.name || 'Patient'
   );
   const [age, setAge] = useState(String(user.age ?? healthCard.age ?? 35));
-  const [phone, setPhone] = useState(user.phone || healthCard.phone || '');
+  const { phone, setPhone } = useProfilePhoneField();
   const [symptoms, setSymptoms] = useState('Fever, cough & body ache since 2 days');
   const [address, setAddress] = useState(user.address || healthCard.address || 'Gomti Nagar, Lucknow');
   const [landmark, setLandmark] = useState('Near City Mall, Lucknow');
@@ -211,6 +214,10 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
 
       let bookingId = pendingBookingIdRef.current;
       if (!bookingId) {
+        const recapRes = await requestRecaptchaToken();
+        if (!recapRes.success || !recapRes.token) {
+          throw new Error(recapRes.error || 'Please complete human verification to proceed.');
+        }
         const apptRes = await bookingsApi.createAppointment({
           patientName: name.trim(),
           phone: cleanPhone.slice(-10),
@@ -229,6 +236,7 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
           totalAmount: activeOption.price,
           paymentMethod: payOnline ? 'Razorpay Online' : 'Pay After Home Visit',
           paymentStatus: 'Pending',
+          recaptchaToken: recapRes.token,
         });
 
         bookingId =

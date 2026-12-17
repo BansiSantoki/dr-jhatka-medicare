@@ -1,5 +1,15 @@
-import React, { useCallback, useState } from 'react';
-import { FlatList, Image, RefreshControl, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  RefreshControl,
+  StyleSheet,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { useFocusEffect, useNavigation } from '@react-navigation/native';
@@ -9,7 +19,9 @@ import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
+import { bookingsApi } from '../services/bookingsApi';
 import { formatDdMmmYyyy } from '../utils/dateUtils';
+import { extractPhone10 } from '../utils/profileUtils';
 
 interface MyBookingsScreenProps {
   showBackButton?: boolean;
@@ -19,8 +31,10 @@ export const MyBookingsScreen: React.FC<MyBookingsScreenProps> = ({
   showBackButton = true,
 }) => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const { bookings, refreshBookings } = useApp();
+  const { bookings, currentTabIndex, addBooking, refreshBookings, showToast } = useApp();
   const [refreshing, setRefreshing] = useState(false);
+  const [lookupQuery, setLookupQuery] = useState('');
+  const [lookupLoading, setLookupLoading] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -28,11 +42,93 @@ export const MyBookingsScreen: React.FC<MyBookingsScreenProps> = ({
     }, [refreshBookings])
   );
 
+  useEffect(() => {
+    if (!showBackButton && currentTabIndex === 3) {
+      refreshBookings();
+    }
+  }, [currentTabIndex, refreshBookings, showBackButton]);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await refreshBookings();
     setRefreshing(false);
   }, [refreshBookings]);
+
+  const handleFindOldBookings = async () => {
+    const raw = lookupQuery.trim();
+    if (!raw) {
+      await onRefresh();
+      return;
+    }
+    setLookupLoading(true);
+    try {
+      const digits = extractPhone10(raw);
+      if (digits.length === 10 && !/[a-zA-Z]/.test(raw)) {
+        const found = await bookingsApi.getPatientBookings(digits, [digits], digits);
+        if (found.length === 0) {
+          showToast(`No bookings found for mobile ${digits}.`, {
+            backgroundColor: AppColors.error,
+          });
+          return;
+        }
+        for (const item of [...found].reverse()) {
+          await addBooking(item);
+        }
+        setLookupQuery('');
+        showToast(`Synced ${found.length} booking(s) for ${digits}.`, {
+          backgroundColor: AppColors.primaryDark,
+        });
+        return;
+      }
+
+      const tracked = await bookingsApi.trackBooking(raw.toUpperCase());
+      if (!tracked) {
+        showToast(`No booking found for ID: ${raw.toUpperCase()}`, {
+          backgroundColor: AppColors.error,
+        });
+        return;
+      }
+      await addBooking({
+        id: tracked.bookingId,
+        serviceName: tracked.service || 'Healthcare Service',
+        serviceImage: 'assets/images/physiotherapy.png',
+        packageTitle: tracked.category,
+        quantity: 1,
+        amountPaid: tracked.paidAmount ?? 0,
+        totalAmount: tracked.totalAmount ?? tracked.paidAmount ?? 0,
+        balanceDue: tracked.balanceDue,
+        paymentStatus: tracked.paymentStatus,
+        bookingDate: tracked.createdAt || new Date().toISOString(),
+        scheduledDate: tracked.appointmentDate || new Date().toISOString(),
+        scheduledTime: tracked.appointmentTime || '10:00 AM',
+        patientName: tracked.patientName || 'Patient',
+        patientAge: '',
+        patientGender: '',
+        patientPhone: tracked.phone || '',
+        address: tracked.address || 'Lucknow',
+        city: 'Lucknow',
+        paymentMethod: tracked.paymentStatus || 'Online',
+        status: tracked.status || 'Booking Confirmed',
+        partnerName: tracked.assignedStaff || 'Not assigned yet',
+        partnerPhone: tracked.assignedStaffPhone || '',
+        partnerRole: tracked.assignedStaffRole || 'Assignment pending',
+        partnerEta: tracked.status || 'Confirmed',
+        treatmentPlan: tracked.treatmentPlan ?? null,
+        sessions: tracked.sessions,
+        activityLogs: tracked.activityLogs,
+      });
+      setLookupQuery('');
+      showToast(`Added booking ${tracked.bookingId} to My Bookings.`, {
+        backgroundColor: AppColors.primaryDark,
+      });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to fetch bookings right now.', {
+        backgroundColor: AppColors.error,
+      });
+    } finally {
+      setLookupLoading(false);
+    }
+  };
 
   return (
     <SafeAreaView edges={['top']} style={styles.container}>
@@ -42,14 +138,64 @@ export const MyBookingsScreen: React.FC<MyBookingsScreenProps> = ({
             <MaterialIcons name="arrow-back" size={24} color={AppColors.textDark} />
           </TouchableOpacity>
         )}
-        <Text style={styles.appBarTitle}>My Bookings</Text>
+        <Text style={[styles.appBarTitle, { flex: 1 }]}>My Bookings</Text>
+        <TouchableOpacity
+          onPress={() => void onRefresh()}
+          disabled={refreshing}
+          style={styles.refreshBtn}
+          accessibilityRole="button"
+          accessibilityLabel="Refresh bookings"
+        >
+          {refreshing ? (
+            <ActivityIndicator size="small" color={AppColors.primaryDark} />
+          ) : (
+            <MaterialIcons name="refresh" size={22} color={AppColors.primaryDark} />
+          )}
+        </TouchableOpacity>
+      </View>
+
+      <View style={styles.lookupWrap}>
+        <View style={styles.lookupBox}>
+          <MaterialIcons name="search" size={18} color={AppColors.textMedium} />
+          <TextInput
+            value={lookupQuery}
+            onChangeText={setLookupQuery}
+            placeholder="Find old bookings by 10-digit Mobile or Booking ID"
+            placeholderTextColor={AppColors.textLight}
+            autoCapitalize="characters"
+            returnKeyType="search"
+            onSubmitEditing={() => void handleFindOldBookings()}
+            style={styles.lookupInput}
+          />
+          <TouchableOpacity
+            onPress={() => void handleFindOldBookings()}
+            disabled={lookupLoading}
+            style={styles.lookupBtn}
+          >
+            {lookupLoading ? (
+              <ActivityIndicator size="small" color="#FFFFFF" />
+            ) : (
+              <Text style={styles.lookupBtnText}>Find</Text>
+            )}
+          </TouchableOpacity>
+        </View>
       </View>
 
       {bookings.length === 0 ? (
         <View style={styles.emptyWrap}>
           <MaterialIcons name="calendar-today" size={60} color={AppColors.textLight} />
           <Text style={styles.emptyTitle}>No Bookings Yet</Text>
-          <Text style={styles.emptySub}>Your booked appointments will appear here</Text>
+          <Text style={styles.emptySub}>
+            Pull down or tap Find above with your mobile number to load past bookings.
+          </Text>
+          <TouchableOpacity
+            onPress={() => void onRefresh()}
+            disabled={refreshing}
+            style={styles.syncEmptyBtn}
+          >
+            <MaterialIcons name="refresh" size={16} color="#FFFFFF" />
+            <Text style={styles.syncEmptyBtnText}>Sync Profile Bookings</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <FlatList
@@ -65,12 +211,16 @@ export const MyBookingsScreen: React.FC<MyBookingsScreenProps> = ({
               tintColor={AppColors.primaryDark}
             />
           }
-          renderItem={({ item: b }) => (
+          renderItem={({ item: b }) => {
+            const isCancelledBooking = (b.status || '').toLowerCase().includes('cancel');
+            return (
             <View style={styles.card}>
               <View style={styles.topRow}>
                 <Text style={styles.bookingId}>ID: {b.id}</Text>
-                <View style={styles.statusPill}>
-                  <Text style={styles.statusText}>{b.status}</Text>
+                <View style={[styles.statusPill, isCancelledBooking && styles.cancelledPill]}>
+                  <Text style={[styles.statusText, isCancelledBooking && styles.cancelledText]}>
+                    {b.status}
+                  </Text>
                 </View>
               </View>
 
@@ -113,7 +263,8 @@ export const MyBookingsScreen: React.FC<MyBookingsScreenProps> = ({
                 </TouchableOpacity>
               </View>
             </View>
-          )}
+            );
+          }}
         />
       )}
     </SafeAreaView>
@@ -139,6 +290,58 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 18,
     color: AppColors.textDark,
+  },
+  refreshBtn: {
+    padding: 6,
+  },
+  lookupWrap: {
+    paddingHorizontal: 16,
+    paddingBottom: 6,
+  },
+  lookupBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: AppColors.background,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: AppColors.border,
+    paddingLeft: 10,
+    paddingRight: 4,
+    paddingVertical: 4,
+  },
+  lookupInput: {
+    flex: 1,
+    fontFamily: FontFamily.regular,
+    fontSize: 12.5,
+    color: AppColors.textDark,
+    marginLeft: 6,
+    paddingVertical: 5,
+  },
+  lookupBtn: {
+    backgroundColor: AppColors.primaryDark,
+    borderRadius: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  lookupBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12,
+    color: '#FFFFFF',
+  },
+  syncEmptyBtn: {
+    marginTop: 16,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: AppColors.primaryDark,
+    borderRadius: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    gap: 6,
+  },
+  syncEmptyBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: '#FFFFFF',
   },
   emptyWrap: {
     flex: 1,
@@ -260,5 +463,11 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.bold,
     fontSize: 12,
     color: '#FFFFFF',
+  },
+  cancelledPill: {
+    backgroundColor: '#FEE2E2',
+  },
+  cancelledText: {
+    color: '#B91C1C',
   },
 });
