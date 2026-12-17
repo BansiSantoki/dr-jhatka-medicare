@@ -421,6 +421,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     () => ({ ...DEFAULT_NOTIFICATION_PREFERENCES })
   );
 
+  const userRef = useRef(user);
+  const healthCardRef = useRef(healthCard);
+  const selectedCityRef = useRef(selectedCity);
+
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
+
+  useEffect(() => {
+    healthCardRef.current = healthCard;
+  }, [healthCard]);
+
+  useEffect(() => {
+    selectedCityRef.current = selectedCity;
+  }, [selectedCity]);
+
   // Notifications state
   const [notifications, setNotifications] = useState<PatientNotificationItem[]>([]);
 
@@ -469,7 +485,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Toast state
   const [toast, setToast] = useState<ToastState | null>(null);
-  const toastAnim = useRef(new Animated.Value(0)).current;
+  const [toastAnim] = useState(() => new Animated.Value(0));
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const refreshServicesCatalog = useCallback(async () => {
@@ -487,7 +503,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    refreshServicesCatalog();
+    const timeoutId = setTimeout(() => {
+      void refreshServicesCatalog();
+    }, 0);
+    return () => clearTimeout(timeoutId);
   }, [refreshServicesCatalog]);
 
   const hiddenFamilyIdsRef = useRef<string[]>([]);
@@ -528,10 +547,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const syncHealthCardDashboard = useCallback(
     async (patientIdOverride?: string): Promise<boolean> => {
+      const currentUser = userRef.current;
+      const currentHealthCard = healthCardRef.current;
       const candidateId = (
         patientIdOverride ||
-        (user.patientId && user.patientId !== DEMO_PATIENT_ID ? user.patientId : '') ||
-        (healthCard.patientId && healthCard.patientId !== DEMO_PATIENT_ID ? healthCard.patientId : '')
+        (currentUser.patientId && currentUser.patientId !== DEMO_PATIENT_ID ? currentUser.patientId : '') ||
+        (currentHealthCard.patientId && currentHealthCard.patientId !== DEMO_PATIENT_ID
+          ? currentHealthCard.patientId
+          : '')
       ).trim();
 
       if (!candidateId) return false;
@@ -543,7 +566,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return false;
         }
 
-        const baseSyncedUser = mapBackendPatientToUser(res.patient, selectedCity);
+        const baseSyncedUser = mapBackendPatientToUser(res.patient, selectedCityRef.current);
         const discoveredFamilyId =
           baseSyncedUser.familyId ||
           res.family?.familyId ||
@@ -590,7 +613,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             gender: syncedUser.gender || prev.gender,
             bloodGroup: syncedUser.bloodGroup || (isDemoPrev ? '' : prev.bloodGroup),
             address: syncedUser.address || prev.address,
-            city: syncedUser.city || selectedCity || prev.city,
+            city: syncedUser.city || selectedCityRef.current || prev.city,
             issueDate: issuedAt,
             validUntil,
             isVerified: ['ACTIVE', 'VERIFIED'].includes(
@@ -651,7 +674,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setHealthCardSyncing(false);
       }
     },
-    [healthCard.patientId, selectedCity, user.patientId]
+    []
   );
 
   useEffect(() => {
@@ -772,7 +795,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
     })();
-  }, []);
+  }, [applySyncedFamilyMembers, syncHealthCardDashboard]);
 
   const hideToast = useCallback(() => {
     if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -892,7 +915,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } finally {
       setAuthLoading(false);
     }
-  }, [selectedCity, showToast]);
+  }, [refreshNotifications, selectedCity, showToast, syncHealthCardDashboard]);
 
   const completeGoogleLoginSession = useCallback(
     async (token: string, patient: BackendPatientProfile): Promise<UserModel> => {
@@ -944,7 +967,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       return mappedUser;
     },
-    [selectedCity]
+    [applySyncedFamilyMembers, refreshNotifications, selectedCity, syncHealthCardDashboard]
   );
 
   const logout = useCallback(async () => {
