@@ -16,6 +16,7 @@ import { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppColors } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
 import { RootStackParamList } from '../navigation/types';
 import { CartItemModel } from '../types/models';
 import { formatDayNum, formatShortDay } from '../utils/dateUtils';
@@ -58,7 +59,7 @@ export const BookingScreen: React.FC<Props> = ({ navigation, route }) => {
   const [selectedGender, setSelectedGender] = useState<string>(
     user.gender || healthCard.gender || 'Male'
   );
-  const [patientPhone, setPatientPhone] = useState(user.phone || healthCard.phone || '');
+  const { phone: patientPhone, setPhone: setPatientPhone } = useProfilePhoneField();
   const [address, setAddress] = useState(
     user.address || healthCard.address || 'Lucknow, Uttar Pradesh'
   );

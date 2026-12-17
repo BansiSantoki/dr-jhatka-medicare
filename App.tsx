@@ -14,6 +14,7 @@ import {
 import { AppColors } from './src/constants/colors';
 import { AppProvider } from './src/context/AppContext';
 import { RazorpayProvider } from './src/context/RazorpayContext';
+import { RecaptchaProvider } from './src/context/RecaptchaContext';
 import { RootStackParamList } from './src/navigation/types';
 import { SplashScreen } from './src/screens/SplashScreen';
 import { OnboardingScreen } from './src/screens/OnboardingScreen';
@@ -26,6 +27,9 @@ import { DoctorVisitServiceScreen } from './src/screens/DoctorVisitServiceScreen
 import { PhysiotherapyServiceScreen } from './src/screens/PhysiotherapyServiceScreen';
 import { IcuAtHomeScreen } from './src/screens/IcuAtHomeScreen';
 import { HealthCardScreen } from './src/screens/HealthCardScreen';
+import { HealthCampsScreen } from './src/screens/HealthCampsScreen';
+import { GalleryScreen } from './src/screens/GalleryScreen';
+import { PartnerRegistrationScreen } from './src/screens/PartnerRegistrationScreen';
 import { BookingScreen } from './src/screens/BookingScreen';
 import { CartScreen } from './src/screens/CartScreen';
 import { PaymentScreen } from './src/screens/PaymentScreen';
@@ -59,8 +63,9 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <RazorpayProvider>
-        <AppProvider>
-          <NavigationContainer>
+        <RecaptchaProvider>
+          <AppProvider>
+            <NavigationContainer>
             <Stack.Navigator
               initialRouteName="Splash"
               screenOptions={{
@@ -80,6 +85,9 @@ export default function App() {
               <Stack.Screen name="PhysiotherapyService" component={PhysiotherapyServiceScreen} />
               <Stack.Screen name="IcuAtHome" component={IcuAtHomeScreen} />
               <Stack.Screen name="HealthCard" component={HealthCardScreen} />
+              <Stack.Screen name="HealthCamps" component={HealthCampsScreen} />
+              <Stack.Screen name="Gallery" component={GalleryScreen} />
+              <Stack.Screen name="PartnerRegistration" component={PartnerRegistrationScreen} />
               <Stack.Screen name="Booking" component={BookingScreen} />
               <Stack.Screen name="Cart">
                 {(props) => <CartScreen {...props} showBackButton={props.route.params?.showBackButton ?? true} />}
@@ -98,7 +106,8 @@ export default function App() {
               <Stack.Screen name="Support" component={SupportScreen} />
             </Stack.Navigator>
           </NavigationContainer>
-        </AppProvider>
+          </AppProvider>
+        </RecaptchaProvider>
       </RazorpayProvider>
     </SafeAreaProvider>
   );

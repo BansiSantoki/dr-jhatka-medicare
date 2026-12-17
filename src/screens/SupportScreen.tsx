@@ -1,5 +1,14 @@
-import React, { useState } from 'react';
-import { Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  Linking,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialIcons } from '@expo/vector-icons';
 import { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -8,6 +17,11 @@ import { AppColors } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
 import { RootStackParamList } from '../navigation/types';
+import {
+  BackendStaffMember,
+  catalogApi,
+  getStaffImageSource,
+} from '../services/catalogApi';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'Support'>;
 
@@ -30,16 +44,44 @@ const FAQS = [
   },
 ];
 
+const STAFF_ROLE_FILTERS = ['All', 'Doctor', 'Physiotherapist', 'Nurse', 'Caregiver'];
+
 export const SupportScreen: React.FC<Props> = ({ navigation }) => {
   const { showToast } = useApp();
   const [expandedIdx, setExpandedIdx] = useState<number | null>(null);
+  const [staff, setStaff] = useState<BackendStaffMember[]>([]);
+  const [loadingStaff, setLoadingStaff] = useState(true);
+  const [roleFilter, setRoleFilter] = useState('All');
 
-  const contacts: Array<{
+  useEffect(() => {
+    let active = true;
+    catalogApi
+      .getStaff()
+      .then((list) => {
+        if (!active) return;
+        setStaff(list);
+        setLoadingStaff(false);
+      })
+      .catch(() => {
+        if (active) setLoadingStaff(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const filteredStaff = useMemo(() => {
+    const visible = staff.filter((m) => (m.status || 'Active') !== 'Offline');
+    if (roleFilter === 'All') return visible;
+    return visible.filter((m) => (m.role || '').toLowerCase().includes(roleFilter.toLowerCase()));
+  }, [roleFilter, staff]);
+
+  const contacts: {
     icon: React.ComponentProps<typeof MaterialIcons>['name'];
     title: string;
     subtitle: string;
     onPress: () => void;
-  }> = [
+  }[] = [
     {
       icon: 'phone-in-talk',
       title: '24/7 Emergency Helpline',
@@ -84,7 +126,7 @@ export const SupportScreen: React.FC<Props> = ({ navigation }) => {
         <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
           <MaterialIcons name="arrow-back" size={24} color={AppColors.textDark} />
         </TouchableOpacity>
-        <Text style={styles.appBarTitle}>Support & Help</Text>
+        <Text style={styles.appBarTitle}>Support & Medical Team</Text>
       </View>
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.scrollPad}>
@@ -114,6 +156,123 @@ export const SupportScreen: React.FC<Props> = ({ navigation }) => {
             <MaterialIcons name="arrow-forward-ios" size={14} color={AppColors.textLight} />
           </TouchableOpacity>
         ))}
+
+        {/* Verified Medical Team */}
+        <View style={{ height: 14 }} />
+        <View style={styles.teamHeaderRow}>
+          <Text style={[styles.sectionTitle, { marginBottom: 0 }]}>Verified Medical Team</Text>
+          {loadingStaff && <ActivityIndicator size="small" color={AppColors.primaryDark} />}
+        </View>
+
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.roleFilterRow}
+        >
+          {STAFF_ROLE_FILTERS.map((role) => {
+            const active = roleFilter === role;
+            return (
+              <TouchableOpacity
+                key={role}
+                onPress={() => setRoleFilter(role)}
+                style={[styles.roleChip, active && styles.roleChipActive]}
+              >
+                <Text style={[styles.roleChipText, active && styles.roleChipTextActive]}>
+                  {role}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+
+        {!loadingStaff && filteredStaff.length === 0 ? (
+          <View style={styles.emptyStaffBox}>
+            <Text style={styles.emptyStaffText}>
+              No medical specialists listed under {roleFilter} right now.
+            </Text>
+          </View>
+        ) : (
+          filteredStaff.map((member) => {
+            const status = member.status || 'Active';
+            const isActive = status === 'Active';
+            const phoneDigits = (member.whatsapp || member.mobile || '')
+              .replace(/\D/g, '')
+              .slice(-10);
+            return (
+              <View key={member._id} style={styles.staffCard}>
+                <Image
+                  source={getStaffImageSource(member)}
+                  style={styles.staffAvatar}
+                  resizeMode="cover"
+                />
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <View style={styles.staffTopRow}>
+                    <Text style={styles.staffName} numberOfLines={1}>
+                      {member.name}
+                    </Text>
+                    <View
+                      style={[
+                        styles.staffStatusPill,
+                        { backgroundColor: isActive ? '#DCFCE7' : '#FEF3C7' },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.staffStatusText,
+                          { color: isActive ? '#006837' : '#B45309' },
+                        ]}
+                      >
+                        {status}
+                      </Text>
+                    </View>
+                  </View>
+                  <Text style={styles.staffRole}>
+                    {member.role}
+                    {member.qualification ? ` · ${member.qualification}` : ''}
+                  </Text>
+                  <Text style={styles.staffMeta}>
+                    {member.experience ? `${member.experience}` : 'Verified Specialist'}
+                    {member.zone ? ` · ${member.zone}` : ''}
+                    {member.rating ? ` · ★ ${member.rating}` : ''}
+                  </Text>
+                  {member.description ? (
+                    <Text style={styles.staffDesc} numberOfLines={2}>
+                      {member.description}
+                    </Text>
+                  ) : null}
+                  {phoneDigits ? (
+                    <View style={styles.staffActions}>
+                      {member.mobile ? (
+                        <TouchableOpacity
+                          onPress={() => Linking.openURL(`tel:${member.mobile}`).catch(() => {})}
+                          style={styles.staffActionBtn}
+                        >
+                          <MaterialIcons name="call" size={14} color={AppColors.primaryDark} />
+                          <Text style={styles.staffActionText}>Call</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                      {member.whatsapp ? (
+                        <TouchableOpacity
+                          onPress={() =>
+                            Linking.openURL(
+                              `https://wa.me/91${phoneDigits}?text=${encodeURIComponent(
+                                `Hello ${member.name}, I found your profile on Dr Jhatka Medicare App.`
+                              )}`
+                            ).catch(() => {})
+                          }
+                          style={styles.staffActionBtn}
+                        >
+                          <MaterialIcons name="chat" size={14} color={AppColors.primaryDark} />
+                          <Text style={styles.staffActionText}>WhatsApp</Text>
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
+                  ) : null}
+                </View>
+              </View>
+            );
+          })
+        )}
 
         <View style={{ height: 14 }} />
         <Text style={styles.sectionTitle}>Frequently Asked Questions</Text>
@@ -181,6 +340,90 @@ const styles = StyleSheet.create({
   },
   contactTitle: { fontFamily: FontFamily.bold, fontSize: 14, color: AppColors.textDark },
   contactSub: { fontFamily: FontFamily.regular, fontSize: 12, color: AppColors.textMedium, marginTop: 2 },
+  teamHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+  },
+  roleFilterRow: { gap: 8, paddingBottom: 10 },
+  roleChip: {
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: AppColors.border,
+    backgroundColor: AppColors.inputBg,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  roleChipActive: { backgroundColor: AppColors.primaryDark, borderColor: AppColors.primaryDark },
+  roleChipText: { fontFamily: FontFamily.semiBold, fontSize: 12, color: AppColors.textDark },
+  roleChipTextActive: { color: '#FFFFFF' },
+  emptyStaffBox: {
+    padding: 16,
+    borderRadius: 14,
+    backgroundColor: AppColors.inputBg,
+    borderWidth: 1,
+    borderColor: AppColors.border,
+    alignItems: 'center',
+    marginBottom: 10,
+  },
+  emptyStaffText: { fontFamily: FontFamily.regular, fontSize: 12.5, color: AppColors.textMedium },
+  staffCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    padding: 13,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    marginBottom: 10,
+  },
+  staffAvatar: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    backgroundColor: AppColors.mintBackground,
+  },
+  staffTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  staffName: { flex: 1, fontFamily: FontFamily.bold, fontSize: 14, color: AppColors.textDark },
+  staffStatusPill: { borderRadius: 8, paddingHorizontal: 7, paddingVertical: 2 },
+  staffStatusText: { fontFamily: FontFamily.bold, fontSize: 10 },
+  staffRole: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: AppColors.primaryDark,
+    marginTop: 2,
+  },
+  staffMeta: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11.5,
+    color: AppColors.textMedium,
+    marginTop: 2,
+  },
+  staffDesc: {
+    fontFamily: FontFamily.regular,
+    fontSize: 11.5,
+    color: AppColors.textDark,
+    marginTop: 4,
+  },
+  staffActions: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  staffActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: AppColors.primaryDark,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    backgroundColor: AppColors.mintBackground,
+  },
+  staffActionText: { fontFamily: FontFamily.bold, fontSize: 11.5, color: AppColors.primaryDark },
   faqCard: {
     backgroundColor: AppColors.mintBackground,
     borderRadius: 14,

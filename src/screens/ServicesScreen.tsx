@@ -17,10 +17,13 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppColors } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useSmartSearch } from '../hooks/useSmartSearch';
 import { useVoiceSearch } from '../hooks/useVoiceSearch';
 import { navigateToService, RootStackParamList } from '../navigation/types';
+import { openSmartSearchResult } from '../utils/smartSearchNavigation';
 import { NotificationsModal } from '../components/NotificationsModal';
 import { ServiceCard } from '../components/ServiceCard';
+import { SmartSearchResults } from '../components/SmartSearchResults';
 import { ServiceModel, ServicePackage } from '../types/models';
 import {
   isDiagnosticPackage,
@@ -90,6 +93,7 @@ export const ServicesScreen: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
+  const { smartResults, isFallback: smartFallback, smartLoading } = useSmartSearch(searchQuery);
 
   const {
     isListening,
@@ -286,7 +290,7 @@ export const ServicesScreen: React.FC = () => {
             }}
             onFocus={() => setSearchFocused(true)}
             onBlur={() => setSearchFocused(false)}
-            placeholder="Search services..."
+            placeholder="Search services, symptoms (bukhar, kamar dard)..."
             placeholderTextColor={BRAND_SECONDARY_TEXT}
             returnKeyType="search"
             style={styles.searchInput}
@@ -333,7 +337,7 @@ export const ServicesScreen: React.FC = () => {
           </View>
         )}
 
-        {!isListening && voiceError && (
+        {!isListening && Boolean(voiceError) && (
           <View style={styles.voiceErrorRow}>
             <MaterialIcons name="error-outline" size={15} color={AppColors.error} />
             <Text style={styles.voiceErrorText}>{voiceError}</Text>
@@ -366,43 +370,84 @@ export const ServicesScreen: React.FC = () => {
 
       {/* 2-Column Services Grid */}
       {serviceItems.length === 0 ? (
-        <View style={styles.emptyWrap}>
-          {selectedCategory !== 'All' && (
-            <Text style={styles.listHeading}>{selectedCategory}</Text>
-          )}
-          <MaterialIcons name="search-off" size={38} color="#94A3B8" />
-          <Text style={styles.emptyText}>
-            {selectedCategory === 'Diagnostic Services'
-              ? 'No diagnostic services are currently available in the service catalogue.'
-              : selectedCategory === 'Lab Tests'
-                ? 'No lab tests are currently available in the service catalogue.'
-                : 'No services found matching your criteria'}
-          </Text>
-          {(searchQuery.trim().length > 0 || selectedCategory !== 'All') && (
-            <TouchableOpacity
-              onPress={() => {
-                setSearchQuery('');
-                setSelectedCategory('All');
-              }}
-              style={styles.resetBtn}
-            >
-              <Text style={styles.resetBtnText}>Show All Services</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+        smartLoading || smartResults.length > 0 ? (
+          <ScrollView
+            style={{ flex: 1 }}
+            contentContainerStyle={{ paddingHorizontal: horizontalPadding, paddingTop: 10, paddingBottom: 24 }}
+            keyboardShouldPersistTaps="handled"
+          >
+            <SmartSearchResults
+              results={smartResults}
+              loading={smartLoading}
+              isFallback={smartFallback}
+              onSelect={(item) =>
+                openSmartSearchResult(item, {
+                  navigation,
+                  servicesCatalog,
+                  setSelectedServicesCategory: setSelectedCategory,
+                  clearSearch: () => setSearchQuery(''),
+                })
+              }
+            />
+          </ScrollView>
+        ) : (
+          <View style={styles.emptyWrap}>
+            {selectedCategory !== 'All' && (
+              <Text style={styles.listHeading}>{selectedCategory}</Text>
+            )}
+            <MaterialIcons name="search-off" size={38} color="#94A3B8" />
+            <Text style={styles.emptyText}>
+              {selectedCategory === 'Diagnostic Services'
+                ? 'No diagnostic services are currently available in the service catalogue.'
+                : selectedCategory === 'Lab Tests'
+                  ? 'No lab tests are currently available in the service catalogue.'
+                  : 'No services found matching your criteria'}
+            </Text>
+            {(searchQuery.trim().length > 0 || selectedCategory !== 'All') && (
+              <TouchableOpacity
+                onPress={() => {
+                  setSearchQuery('');
+                  setSelectedCategory('All');
+                }}
+                style={styles.resetBtn}
+              >
+                <Text style={styles.resetBtnText}>Show All Services</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+        )
       ) : (
         <FlatList
           data={serviceItems}
           numColumns={2}
           keyExtractor={(item) => item.key}
           ListHeaderComponent={
-            <View style={styles.listHeader}>
-              <Text style={styles.listHeading}>
-                {selectedCategory === 'All' ? 'All Healthcare Services' : selectedCategory}
-              </Text>
-              <Text style={styles.listCount}>
-                {serviceItems.length} {serviceItems.length === 1 ? 'service' : 'services'}
-              </Text>
+            <View>
+              {searchQuery.trim().length >= 2 && (
+                <View style={{ paddingTop: 6 }}>
+                  <SmartSearchResults
+                    results={smartResults}
+                    loading={smartLoading}
+                    isFallback={smartFallback}
+                    onSelect={(item) =>
+                      openSmartSearchResult(item, {
+                        navigation,
+                        servicesCatalog,
+                        setSelectedServicesCategory: setSelectedCategory,
+                        clearSearch: () => setSearchQuery(''),
+                      })
+                    }
+                  />
+                </View>
+              )}
+              <View style={styles.listHeader}>
+                <Text style={styles.listHeading}>
+                  {selectedCategory === 'All' ? 'All Healthcare Services' : selectedCategory}
+                </Text>
+                <Text style={styles.listCount}>
+                  {serviceItems.length} {serviceItems.length === 1 ? 'service' : 'services'}
+                </Text>
+              </View>
             </View>
           }
           showsVerticalScrollIndicator={false}

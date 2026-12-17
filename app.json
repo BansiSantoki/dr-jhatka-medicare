@@ -32,7 +32,8 @@
           "speechRecognitionPermission": "Allow Dr Jhatka Medicare to recognize speech when searching for healthcare services."
         }
       ],
-      "./plugins/withAndroidCmakePathFix"
+      "./plugins/withAndroidCmakePathFix",
+      "expo-sharing"
     ],
     "extra": {
       "eas": {

@@ -59,7 +59,7 @@ export const ConfirmationScreen: React.FC<Props> = ({ navigation, route }) => {
           <Text style={styles.title}>Booking Confirmed!</Text>
 
           {/* Booking ID Card */}
-          <View style={styles.idCard}>c
+          <View style={styles.idCard}>
             <Text style={styles.idLabel}>Booking ID</Text>
             <Text style={styles.idValue}>{booking.id}</Text>
           </View>

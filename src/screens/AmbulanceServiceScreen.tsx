@@ -21,6 +21,8 @@ import { AppAssets } from '../constants/assets';
 import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useRecaptcha } from '../context/RecaptchaContext';
+import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { bookingsApi } from '../services/bookingsApi';
@@ -97,6 +99,7 @@ export const AmbulanceServiceScreen: React.FC<Props> = ({ navigation, route }) =
     : 0;
 
   const { user, healthCard, selectedCity, addBooking, markBookingPaid, showToast } = useApp();
+  const { requestRecaptchaToken } = useRecaptcha();
   const { startRazorpayCheckout } = useRazorpayCheckout();
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
@@ -116,7 +119,7 @@ export const AmbulanceServiceScreen: React.FC<Props> = ({ navigation, route }) =
   const [name, setName] = useState(
     user.name && user.name !== 'Patient' ? user.name : healthCard.name || 'Patient'
   );
-  const [phone, setPhone] = useState(user.phone || healthCard.phone || '');
+  const { phone, setPhone } = useProfilePhoneField();
   const [age, setAge] = useState(String(user.age ?? healthCard.age ?? 28));
   const [gender, setGender] = useState(user.gender || healthCard.gender || 'Male');
 
@@ -226,6 +229,10 @@ export const AmbulanceServiceScreen: React.FC<Props> = ({ navigation, route }) =
         .join(', ');
       let bookingId = pendingBookingIdRef.current;
       if (!bookingId) {
+        const recapRes = await requestRecaptchaToken();
+        if (!recapRes.success || !recapRes.token) {
+          throw new Error(recapRes.error || 'Please complete human verification to proceed.');
+        }
         const apptRes = await bookingsApi.createAppointment({
           patientName: name.trim(),
           phone: cleanPhone.slice(-10),
@@ -246,6 +253,7 @@ export const AmbulanceServiceScreen: React.FC<Props> = ({ navigation, route }) =
           paymentMethod: payOnline ? 'Razorpay Online' : 'Pay at Ambulance / UPI',
           paymentStatus: 'Pending',
           notes: equipmentNotes ? `Equipment: ${equipmentNotes}` : undefined,
+          recaptchaToken: recapRes.token,
         });
 
         bookingId =

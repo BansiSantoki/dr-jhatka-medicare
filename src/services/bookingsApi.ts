@@ -4,6 +4,7 @@ import {
   TherapySessionItem,
   TreatmentPlanSummary,
 } from '../types/models';
+import { LocalStorageRepository } from '../repositories/localStorage';
 import { apiRequest } from './apiClient';
 
 export interface AppointmentPayload {
@@ -156,7 +157,9 @@ function mapStatusToMobile(rawStatus?: string): string {
   if (s === 'assigned' || s === 'staff assigned' || s === 'partner assigned' || s === 'confirmed') {
     return 'Partner Assigned';
   }
-  if (s === 'cancelled') return 'Cancelled';
+  if (s.includes('cancel')) {
+    return s.includes('request') ? 'Cancellation Requested' : 'Cancelled';
+  }
   return 'Booking Confirmed';
 }
 
@@ -202,6 +205,209 @@ function validateAge(age?: number | string): void {
   if (!Number.isInteger(parsedAge) || parsedAge < 0 || parsedAge > 120) {
     throw new Error('Enter a valid patient age.');
   }
+}
+
+export type BackendPaymentMethodEnum = 'UPI' | 'Credit Card' | 'Debit Card' | 'Net Banking';
+
+export function mapPaymentMethodToBackendEnum(rawMethod?: string): BackendPaymentMethodEnum {
+  const lower = (rawMethod || '').toLowerCase();
+  if (lower.includes('debit')) return 'Debit Card';
+  if (lower.includes('credit') || lower.includes('card')) return 'Credit Card';
+  if (lower.includes('net') || lower.includes('bank')) return 'Net Banking';
+  return 'UPI';
+}
+
+function mapRawPhysioToBooking(
+  b: Record<string, unknown>,
+  options?: {
+    patient?: { name?: string; mobile?: string };
+    fallbackPhone?: string;
+    plan?: TreatmentPlanSummary | null;
+    sessions?: TherapySessionItem[];
+  }
+): BookingModel {
+  const pkg = b.packageId as Record<string, unknown> | undefined;
+  const dept = b.departmentId as Record<string, unknown> | undefined;
+  const therapist = b.assignedTherapistId as Record<string, unknown> | undefined;
+  const serviceName = dept?.name
+    ? `Physiotherapy (${String(dept.name)})`
+    : 'Physiotherapy Session';
+  const totalAmt = Number(b.totalAmount || 0);
+  const paidAmt = Number(b.paidAmount || 0);
+  return {
+    id: String(b.bookingId || b._id),
+    serviceName,
+    serviceImage: 'assets/images/physiotherapy.png',
+    packageTitle: pkg?.title ? String(pkg.title) : undefined,
+    quantity: 1,
+    amountPaid: paidAmt,
+    totalAmount: totalAmt,
+    balanceDue:
+      typeof b.balanceDue === 'number' ? b.balanceDue : Math.max(0, totalAmt - paidAmt),
+    paymentStatus: String(b.paymentStatus || 'Pending'),
+    bookingDate: String(b.createdAt || new Date().toISOString()),
+    scheduledDate: String(b.preferredDate || b.createdAt || new Date().toISOString()),
+    scheduledTime: String(b.preferredTime || '10:00 AM'),
+    patientName:
+      getStringField(b.patientName) ||
+      (options?.patient?.name ? String(options.patient.name) : 'Patient'),
+    patientAge: '',
+    patientGender: '',
+    patientPhone:
+      getStringField(b.patientPhone) ||
+      (options?.patient?.mobile ? String(options.patient.mobile) : options?.fallbackPhone || ''),
+    address: String(b.address || 'Lucknow'),
+    city: 'Lucknow',
+    paymentMethod: String(b.paymentMethod || b.paymentStatus || 'Pending'),
+    status: mapStatusToMobile(String(b.status || '')),
+    partnerName: getStringField(therapist?.name) || 'Not assigned yet',
+    partnerPhone: getStringField(therapist?.phone) || '',
+    partnerRole: getStringField(therapist?.role) || 'Assignment pending',
+    partnerEta: getStringField(b.status) || 'Assignment pending',
+    treatmentPlan: options?.plan ?? null,
+    sessions: Array.isArray(options?.sessions) ? options.sessions : undefined,
+  };
+}
+
+function mapRawAppointmentToBooking(a: Record<string, unknown>): BookingModel {
+  const svc = String(a.service || a.category || 'Healthcare Service');
+  const totalAmount = Number(a.totalAmount || 0);
+  const paidAmount = Number(a.paidAmount ?? a.advancePaid ?? 0);
+  const assignedStaff = getAssignedStaff(a.assignedStaff);
+  return {
+    id: String(a.bookingId || a._id),
+    serviceName: svc,
+    serviceImage: inferImageByService(svc),
+    packageTitle: a.package ? String(a.package) : a.category ? String(a.category) : undefined,
+    quantity: 1,
+    amountPaid: paidAmount,
+    totalAmount,
+    balanceDue:
+      typeof a.balanceDue === 'number' ? a.balanceDue : Math.max(0, totalAmount - paidAmount),
+    paymentStatus:
+      getStringField(a.paymentStatus) ||
+      (paidAmount >= totalAmount && totalAmount > 0 ? 'Paid' : 'Pending'),
+    patientCondition: getStringField(a.patientCondition),
+    notes: getStringField(a.notes),
+    bookingDate: String(a.createdAt || new Date().toISOString()),
+    scheduledDate: String(a.appointmentDate || a.createdAt || new Date().toISOString()),
+    scheduledTime: String(a.appointmentTime || '10:00 AM'),
+    patientName: String(a.patientName || 'Patient'),
+    patientAge: a.age ? String(a.age) : '',
+    patientGender: a.gender ? String(a.gender) : '',
+    patientPhone: String(a.phone || ''),
+    address: String(a.patientAddress || a.pickupLocation || a.zone || 'Lucknow'),
+    city: String(a.zone || 'Lucknow'),
+    paymentMethod: String(a.paymentMethod || a.paymentStatus || 'Online'),
+    status: mapStatusToMobile(String(a.bookingStatus || a.status || '')),
+    partnerName: assignedStaff.name || 'Not assigned yet',
+    partnerPhone: getStringField(a.assignedStaffPhone) || assignedStaff.phone || '',
+    partnerRole:
+      getStringField(a.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
+    partnerEta: String(a.bookingStatus || 'Confirmed'),
+  };
+}
+
+function mapRawHomeCareToBooking(hc: Record<string, unknown>): BookingModel {
+  const svc = String(hc.serviceName || 'Home Care Service');
+  const totalAmount = Number(hc.totalAmount || 0);
+  const paidAmount = Number(hc.paidAmount || 0);
+  const assignedStaff = getAssignedStaff(hc.assignedStaff);
+  return {
+    id: String(hc.bookingId || hc._id),
+    serviceName: svc,
+    serviceImage: 'assets/images/physiotherapy.png',
+    packageTitle: hc.duration
+      ? String(hc.duration)
+      : hc.careType
+      ? String(hc.careType)
+      : undefined,
+    quantity: 1,
+    amountPaid: paidAmount,
+    totalAmount,
+    balanceDue:
+      typeof hc.balanceDue === 'number' ? hc.balanceDue : Math.max(0, totalAmount - paidAmount),
+    paymentStatus: getStringField(hc.paymentStatus) || 'Pending',
+    notes: getStringField(hc.specialInstructions),
+    bookingDate: String(hc.createdAt || new Date().toISOString()),
+    scheduledDate: String(hc.startDate || hc.createdAt || new Date().toISOString()),
+    scheduledTime: String(hc.startTime || '09:00 AM'),
+    patientName: String(hc.patientName || 'Patient'),
+    patientAge: hc.patientAge ? String(hc.patientAge) : '',
+    patientGender: hc.patientGender ? String(hc.patientGender) : '',
+    patientPhone: String(hc.patientPhone || ''),
+    address: String(hc.address || 'Lucknow'),
+    city: String(hc.city || 'Lucknow'),
+    paymentMethod: String(hc.paymentMethod || 'Online'),
+    status: mapStatusToMobile(String(hc.bookingStatus || '')),
+    partnerName: assignedStaff.name || 'Not assigned yet',
+    partnerPhone: getStringField(hc.assignedStaffPhone) || assignedStaff.phone || '',
+    partnerRole:
+      getStringField(hc.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
+    partnerEta: String(hc.bookingStatus || 'Assignment pending'),
+  };
+}
+
+function mapRawIcuToBooking(icu: Record<string, unknown>): BookingModel {
+  const svc = `ICU at Home - ${String(icu.careType || 'Critical Care')}`;
+  const totalAmount = Number(icu.estimatedAmount || icu.totalAmount || 0);
+  const paidAmount = Number(icu.paidAmount || 0);
+  const assignedStaff = getAssignedStaff(icu.assignedStaff);
+  return {
+    id: String(icu.requestId || icu._id),
+    serviceName: svc,
+    serviceImage: 'assets/images/icu_at_home.jpg',
+    packageTitle: icu.duration ? String(icu.duration) : 'ICU Assessment',
+    quantity: 1,
+    amountPaid: paidAmount,
+    totalAmount,
+    balanceDue:
+      typeof icu.balanceDue === 'number' ? icu.balanceDue : Math.max(0, totalAmount - paidAmount),
+    paymentStatus: getStringField(icu.paymentStatus) || 'Pending',
+    patientCondition: getStringField(icu.condition),
+    notes: getStringField(icu.additionalNotes),
+    bookingDate: String(icu.createdAt || new Date().toISOString()),
+    scheduledDate: String(icu.startDate || icu.createdAt || new Date().toISOString()),
+    scheduledTime: String(icu.timeToStart || '11:00 AM'),
+    patientName: String(icu.patientName || 'Patient'),
+    patientAge: icu.age ? String(icu.age) : '',
+    patientGender: icu.gender ? String(icu.gender) : '',
+    patientPhone: String(icu.phone || ''),
+    address: String(icu.address || icu.location || 'Lucknow'),
+    city: 'Lucknow',
+    paymentMethod: String(icu.paymentStatus || 'Pending'),
+    status: mapStatusToMobile(String(icu.status || '')),
+    partnerName: assignedStaff.name || 'Not assigned yet',
+    partnerPhone: getStringField(icu.assignedStaffPhone) || assignedStaff.phone || '',
+    partnerRole:
+      getStringField(icu.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
+    partnerEta: String(icu.status || 'Assignment pending'),
+  };
+}
+
+export function mapDashboardPayloadToBookings(payload: {
+  patient?: { name?: string; mobile?: string };
+  appointments?: Record<string, unknown>[];
+  physioBookings?: Record<string, unknown>[];
+  homeCareBookings?: Record<string, unknown>[];
+  icuRequests?: Record<string, unknown>[];
+}): BookingModel[] {
+  const list: BookingModel[] = [];
+  for (const pb of payload.physioBookings ?? []) {
+    list.push(mapRawPhysioToBooking(pb, { patient: payload.patient }));
+  }
+  for (const a of payload.appointments ?? []) {
+    list.push(mapRawAppointmentToBooking(a));
+  }
+  for (const hc of payload.homeCareBookings ?? []) {
+    list.push(mapRawHomeCareToBooking(hc));
+  }
+  for (const icu of payload.icuRequests ?? []) {
+    list.push(mapRawIcuToBooking(icu));
+  }
+  return list.sort(
+    (a, b) => new Date(b.bookingDate).getTime() - new Date(a.bookingDate).getTime()
+  );
 }
 
 export const bookingsApi = {
@@ -320,21 +526,33 @@ export const bookingsApi = {
   async cancelBooking(payload: {
     bookingId: string;
     reason: string;
-    refundMethod?: string;
-    refundDetails?: string;
-  }): Promise<{ success: boolean; message?: string }> {
+    refundMethod: string;
+    refundDetails: string;
+    screenshot: { uri: string; name: string; mimeType: string };
+  }): Promise<{ success?: boolean; message?: string; error?: string }> {
     const formData = new FormData();
-    formData.append('bookingId', payload.bookingId);
-    formData.append('reason', payload.reason);
-    if (payload.refundMethod) formData.append('refundMethod', payload.refundMethod);
-    if (payload.refundDetails) formData.append('refundDetails', payload.refundDetails);
+    formData.append('bookingId', payload.bookingId.trim());
+    formData.append('reason', payload.reason.trim());
+    formData.append('refundMethod', payload.refundMethod.trim());
+    formData.append('refundDetails', payload.refundDetails.trim());
+    formData.append('screenshot', {
+      uri: payload.screenshot.uri,
+      name: payload.screenshot.name,
+      type: payload.screenshot.mimeType,
+    } as unknown as Blob);
     return apiRequest('/cancel', {
       method: 'POST',
       body: formData,
+      timeoutMs: 60000,
+      skipSessionResetOn401: true,
     });
   },
 
-  async getPatientBookings(fallbackPhone?: string): Promise<BookingModel[]> {
+  async getPatientBookings(
+    fallbackPhone?: string,
+    extraPhones: string[] = [],
+    patientId?: string
+  ): Promise<BookingModel[]> {
     const collected: BookingModel[] = [];
     const seenIds = new Set<string>();
 
@@ -345,226 +563,109 @@ export const bookingsApi = {
       }
     };
 
-    try {
-      const res = await apiRequest<{
-        success: boolean;
-        data?: Array<{
-          booking?: Record<string, unknown>;
-          plan?: TreatmentPlanSummary | null;
-          sessions?: TherapySessionItem[];
-        }>;
-        appointments?: Array<Record<string, unknown>>;
-        homeCareBookings?: Array<Record<string, unknown>>;
-        icuRequests?: Array<Record<string, unknown>>;
-        patient?: { name?: string; mobile?: string };
-      }>('/patient/bookings', { method: 'GET' });
+    const token = await LocalStorageRepository.getAuthToken();
+    if (token) {
+      try {
+        const res = await apiRequest<{
+          success: boolean;
+          data?: {
+            booking?: Record<string, unknown>;
+            plan?: TreatmentPlanSummary | null;
+            sessions?: TherapySessionItem[];
+          }[];
+          appointments?: Record<string, unknown>[];
+          homeCareBookings?: Record<string, unknown>[];
+          icuRequests?: Record<string, unknown>[];
+          patient?: { name?: string; mobile?: string };
+        }>('/patient/bookings', { method: 'GET', skipSessionResetOn401: true });
 
-      for (const item of res?.data ?? []) {
-        const b = item.booking;
-        if (!b) continue;
-        const pkg = b.packageId as Record<string, unknown> | undefined;
-        const dept = b.departmentId as Record<string, unknown> | undefined;
-        const therapist = b.assignedTherapistId as Record<string, unknown> | undefined;
-        const serviceName = dept?.name
-          ? `Physiotherapy (${String(dept.name)})`
-          : 'Physiotherapy Session';
-        const totalAmt = Number(b.totalAmount || 0);
-        const paidAmt = Number(b.paidAmount || 0);
-        pushUnique({
-          id: String(b.bookingId || b._id),
-          serviceName,
-          serviceImage: 'assets/images/physiotherapy.png',
-          packageTitle: pkg?.title ? String(pkg.title) : undefined,
-          quantity: 1,
-          amountPaid: paidAmt,
-          totalAmount: totalAmt,
-          balanceDue:
-            typeof b.balanceDue === 'number'
-              ? b.balanceDue
-              : Math.max(0, totalAmt - paidAmt),
-          paymentStatus: String(b.paymentStatus || 'Pending'),
-          bookingDate: String(b.createdAt || new Date().toISOString()),
-          scheduledDate: String(b.preferredDate || b.createdAt || new Date().toISOString()),
-          scheduledTime: String(b.preferredTime || '10:00 AM'),
-          patientName: res?.patient?.name ? String(res.patient.name) : 'Patient',
-          patientAge: '',
-          patientGender: '',
-          patientPhone: res?.patient?.mobile ? String(res.patient.mobile) : (fallbackPhone || ''),
-          address: String(b.address || 'Lucknow'),
-          city: 'Lucknow',
-          paymentMethod: String(b.paymentStatus || 'Pending'),
-          status: mapStatusToMobile(String(b.status || '')),
-          partnerName: getStringField(therapist?.name) || 'Not assigned yet',
-          partnerPhone: getStringField(therapist?.phone) || '',
-          partnerRole: getStringField(therapist?.role) || 'Assignment pending',
-          partnerEta: getStringField(b.status) || 'Assignment pending',
-          treatmentPlan: item.plan ?? null,
-          sessions: Array.isArray(item.sessions) ? item.sessions : undefined,
-        });
-      }
-
-      for (const a of res?.appointments ?? []) {
-        const svc = String(a.service || a.category || 'Healthcare Service');
-        const totalAmount = Number(a.totalAmount || 0);
-        const paidAmount = Number(a.paidAmount || 0);
-        const assignedStaff = getAssignedStaff(a.assignedStaff);
-        pushUnique({
-          id: String(a.bookingId || a._id),
-          serviceName: svc,
-          serviceImage: inferImageByService(svc),
-          packageTitle: a.package ? String(a.package) : a.category ? String(a.category) : undefined,
-          quantity: 1,
-          amountPaid: paidAmount,
-          totalAmount,
-          balanceDue:
-            typeof a.balanceDue === 'number'
-              ? a.balanceDue
-              : Math.max(0, totalAmount - paidAmount),
-          patientCondition: getStringField(a.patientCondition),
-          notes: getStringField(a.notes),
-          bookingDate: String(a.createdAt || new Date().toISOString()),
-          scheduledDate: String(a.appointmentDate || a.createdAt || new Date().toISOString()),
-          scheduledTime: String(a.appointmentTime || '10:00 AM'),
-          patientName: String(a.patientName || 'Patient'),
-          patientAge: a.age ? String(a.age) : '',
-          patientGender: a.gender ? String(a.gender) : '',
-          patientPhone: String(a.phone || ''),
-          address: String(a.patientAddress || a.pickupLocation || a.zone || 'Lucknow'),
-          city: String(a.zone || 'Lucknow'),
-          paymentMethod: String(a.paymentMethod || a.paymentStatus || 'Online'),
-          status: mapStatusToMobile(String(a.bookingStatus || a.status || '')),
-          partnerName: assignedStaff.name || 'Not assigned yet',
-          partnerPhone: getStringField(a.assignedStaffPhone) || assignedStaff.phone || '',
-          partnerRole:
-            getStringField(a.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
-          partnerEta: String(a.bookingStatus || 'Confirmed'),
-        });
-      }
-
-      for (const hc of res?.homeCareBookings ?? []) {
-        const svc = String(hc.serviceName || 'Home Care Service');
-        const totalAmount = Number(hc.totalAmount || 0);
-        const paidAmount = Number(hc.paidAmount || 0);
-        const assignedStaff = getAssignedStaff(hc.assignedStaff);
-        pushUnique({
-          id: String(hc.bookingId || hc._id),
-          serviceName: svc,
-          serviceImage: 'assets/images/physiotherapy.png',
-          packageTitle: hc.duration ? String(hc.duration) : hc.careType ? String(hc.careType) : undefined,
-          quantity: 1,
-          amountPaid: paidAmount,
-          totalAmount,
-          balanceDue:
-            typeof hc.balanceDue === 'number'
-              ? hc.balanceDue
-              : Math.max(0, totalAmount - paidAmount),
-          notes: getStringField(hc.specialInstructions),
-          bookingDate: String(hc.createdAt || new Date().toISOString()),
-          scheduledDate: String(hc.startDate || hc.createdAt || new Date().toISOString()),
-          scheduledTime: String(hc.startTime || '09:00 AM'),
-          patientName: String(hc.patientName || 'Patient'),
-          patientAge: hc.patientAge ? String(hc.patientAge) : '',
-          patientGender: hc.patientGender ? String(hc.patientGender) : '',
-          patientPhone: String(hc.patientPhone || ''),
-          address: String(hc.address || 'Lucknow'),
-          city: String(hc.city || 'Lucknow'),
-          paymentMethod: String(hc.paymentMethod || 'Online'),
-          status: mapStatusToMobile(String(hc.bookingStatus || '')),
-          partnerName: assignedStaff.name || 'Not assigned yet',
-          partnerPhone: getStringField(hc.assignedStaffPhone) || assignedStaff.phone || '',
-          partnerRole:
-            getStringField(hc.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
-          partnerEta: String(hc.bookingStatus || 'Assignment pending'),
-        });
-      }
-
-      for (const icu of res?.icuRequests ?? []) {
-        const svc = `ICU at Home - ${String(icu.careType || 'Critical Care')}`;
-        const totalAmount = Number(icu.estimatedAmount || icu.totalAmount || 0);
-        const paidAmount = Number(icu.paidAmount || 0);
-        const assignedStaff = getAssignedStaff(icu.assignedStaff);
-        pushUnique({
-          id: String(icu.requestId || icu._id),
-          serviceName: svc,
-          serviceImage: 'assets/images/icu_at_home.jpg',
-          packageTitle: icu.duration ? String(icu.duration) : 'ICU Assessment',
-          quantity: 1,
-          amountPaid: paidAmount,
-          totalAmount,
-          balanceDue:
-            typeof icu.balanceDue === 'number'
-              ? icu.balanceDue
-              : Math.max(0, totalAmount - paidAmount),
-          patientCondition: getStringField(icu.condition),
-          notes: getStringField(icu.additionalNotes),
-          bookingDate: String(icu.createdAt || new Date().toISOString()),
-          scheduledDate: String(icu.startDate || icu.createdAt || new Date().toISOString()),
-          scheduledTime: String(icu.timeToStart || '11:00 AM'),
-          patientName: String(icu.patientName || 'Patient'),
-          patientAge: icu.age ? String(icu.age) : '',
-          patientGender: icu.gender ? String(icu.gender) : '',
-          patientPhone: String(icu.phone || ''),
-          address: String(icu.address || icu.location || 'Lucknow'),
-          city: 'Lucknow',
-          paymentMethod: String(icu.paymentStatus || 'Pending'),
-          status: mapStatusToMobile(String(icu.status || '')),
-          partnerName: assignedStaff.name || 'Not assigned yet',
-          partnerPhone: getStringField(icu.assignedStaffPhone) || assignedStaff.phone || '',
-          partnerRole:
-            getStringField(icu.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
-          partnerEta: String(icu.status || 'Assignment pending'),
-        });
-      }
-    } catch {
-      const clean = normalizePhone10(fallbackPhone);
-      if (clean.length === 10) {
-        try {
-          const appts = await apiRequest<Array<Record<string, unknown>>>(
-            `/appointments?search=${encodeURIComponent(clean)}`,
-            { method: 'GET', skipAuth: true }
+        for (const item of res?.data ?? []) {
+          if (!item.booking) continue;
+          pushUnique(
+            mapRawPhysioToBooking(item.booking, {
+              patient: res?.patient,
+              fallbackPhone,
+              plan: item.plan ?? null,
+              sessions: item.sessions,
+            })
           );
+        }
+        for (const a of res?.appointments ?? []) {
+          pushUnique(mapRawAppointmentToBooking(a));
+        }
+        for (const hc of res?.homeCareBookings ?? []) {
+          pushUnique(mapRawHomeCareToBooking(hc));
+        }
+        for (const icu of res?.icuRequests ?? []) {
+          pushUnique(mapRawIcuToBooking(icu));
+        }
+      } catch {
+        // Fallback queries below run even if /patient/bookings fails
+      }
+    }
+
+    const searchPhones = Array.from(
+      new Set(
+        [fallbackPhone, ...extraPhones]
+          .map((p) => normalizePhone10(p))
+          .filter((p) => p.length === 10)
+      )
+    );
+
+    const lookupKeys = Array.from(
+      new Set(
+        [patientId, ...searchPhones]
+          .map((k) => (k || '').trim())
+          .filter((k) => Boolean(k) && k !== 'DJM-PT-000001')
+      )
+    );
+
+    await Promise.all([
+      ...lookupKeys.map(async (key) => {
+        try {
+          const dash = await apiRequest<{
+            success?: boolean;
+            patient?: { name?: string; mobile?: string };
+            appointments?: Record<string, unknown>[];
+            physioBookings?: Record<string, unknown>[];
+            homeCareBookings?: Record<string, unknown>[];
+            icuRequests?: Record<string, unknown>[];
+          }>(`/admin/health-cards/${encodeURIComponent(key)}`, {
+            method: 'GET',
+            skipAuth: true,
+          });
+          if (dash?.success) {
+            for (const b of mapDashboardPayloadToBookings(dash)) {
+              pushUnique(b);
+            }
+          }
+        } catch {
+          // Ignore 404 when key has no Patient card doc
+        }
+      }),
+      ...searchPhones.map(async (clean) => {
+        try {
+          const [appts, icuRes] = await Promise.all([
+            apiRequest<Record<string, unknown>[]>(
+              `/appointments?search=${encodeURIComponent(clean)}`,
+              { method: 'GET', skipAuth: true }
+            ).catch(() => []),
+            apiRequest<{ success?: boolean; data?: Record<string, unknown>[] }>(
+              `/icu-requests?search=${encodeURIComponent(clean)}`,
+              { method: 'GET', skipAuth: true }
+            ).catch(() => ({ data: [] })),
+          ]);
           for (const a of appts ?? []) {
-            const svc = String(a.service || a.category || 'Healthcare Service');
-            const totalAmount = Number(a.totalAmount || 0);
-            const paidAmount = Number(a.paidAmount || 0);
-            const assignedStaff = getAssignedStaff(a.assignedStaff);
-            pushUnique({
-              id: String(a.bookingId || a._id),
-              serviceName: svc,
-              serviceImage: inferImageByService(svc),
-              packageTitle: a.package ? String(a.package) : undefined,
-              quantity: 1,
-              amountPaid: paidAmount,
-              totalAmount,
-              balanceDue:
-                typeof a.balanceDue === 'number'
-                  ? a.balanceDue
-                  : Math.max(0, totalAmount - paidAmount),
-              patientCondition: getStringField(a.patientCondition),
-              notes: getStringField(a.notes),
-              bookingDate: String(a.createdAt || new Date().toISOString()),
-              scheduledDate: String(a.appointmentDate || a.createdAt || new Date().toISOString()),
-              scheduledTime: String(a.appointmentTime || '10:00 AM'),
-              patientName: String(a.patientName || 'Patient'),
-              patientAge: a.age ? String(a.age) : '',
-              patientGender: a.gender ? String(a.gender) : '',
-              patientPhone: String(a.phone || ''),
-              address: String(a.patientAddress || a.pickupLocation || 'Lucknow'),
-              city: String(a.zone || 'Lucknow'),
-              paymentMethod: String(a.paymentMethod || a.paymentStatus || 'Online'),
-              status: mapStatusToMobile(String(a.bookingStatus || a.status || '')),
-              partnerName: assignedStaff.name || 'Not assigned yet',
-              partnerPhone: getStringField(a.assignedStaffPhone) || assignedStaff.phone || '',
-              partnerRole:
-                getStringField(a.assignedStaffRole) || assignedStaff.role || 'Assignment pending',
-              partnerEta: String(a.bookingStatus || 'Confirmed'),
-            });
+            pushUnique(mapRawAppointmentToBooking(a));
+          }
+          for (const icu of icuRes?.data ?? []) {
+            pushUnique(mapRawIcuToBooking(icu));
           }
         } catch {
           // ignore network failure
         }
-      }
-    }
+      }),
+    ]);
 
     return collected.sort(
       (a, b) => new Date(b.bookingDate).getTime() - new Date(a.bookingDate).getTime()
@@ -575,11 +676,54 @@ export const bookingsApi = {
     bookingId: string;
     amount: number;
     method: string;
-    status: string;
-  }): Promise<void> {
-    await apiRequest('/payments', {
+    status: 'Paid' | 'Failed' | 'Pending' | 'Refund Pending' | 'Refunded';
+  }): Promise<BackendPaymentItem> {
+    const cleanAmount = Math.round(Number(payload.amount) || 0);
+    if (!payload.bookingId.trim() || cleanAmount <= 0) {
+      throw new Error('Booking ID and positive payment amount are required.');
+    }
+    return apiRequest<BackendPaymentItem>('/payments', {
       method: 'POST',
-      body: payload,
+      body: {
+        bookingId: payload.bookingId.trim(),
+        amount: cleanAmount,
+        method: mapPaymentMethodToBackendEnum(payload.method),
+        status: payload.status,
+      },
+    });
+  },
+
+  async syncPaymentRecordIfMissing(payload: {
+    bookingId: string;
+    amount: number;
+    method: string;
+    paymentId?: string;
+  }): Promise<BackendPaymentItem | null> {
+    const cleanBookingId = payload.bookingId.trim();
+    const cleanAmount = Math.round(Number(payload.amount) || 0);
+    if (!cleanBookingId || cleanAmount <= 0) return null;
+
+    try {
+      const existing = await this.getPaymentHistory(cleanBookingId);
+      const alreadyRecorded = existing.some(
+        (p) =>
+          p.bookingId === cleanBookingId &&
+          p.status?.toLowerCase() === 'paid' &&
+          ((payload.paymentId && p.paymentId === payload.paymentId) ||
+            Math.round(Number(p.amount) || 0) === cleanAmount)
+      );
+      if (alreadyRecorded) {
+        return null;
+      }
+    } catch {
+      // Proceed to create record if lookup fails
+    }
+
+    return this.createPaymentRecord({
+      bookingId: cleanBookingId,
+      amount: cleanAmount,
+      method: payload.method,
+      status: 'Paid',
     });
   },
 
@@ -587,8 +731,47 @@ export const bookingsApi = {
     const query = search ? `?search=${encodeURIComponent(search)}` : '';
     const res = await apiRequest<BackendPaymentItem[]>(`/payments${query}`, {
       method: 'GET',
+      skipSessionResetOn401: true,
     });
     return Array.isArray(res) ? res : [];
+  },
+
+  mapDashboardPayloadToPayments(rawPayments?: Record<string, unknown>[]): BackendPaymentItem[] {
+    if (!Array.isArray(rawPayments)) return [];
+    return rawPayments
+      .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+      .map((p, idx) => {
+        const paymentId = getStringField(p.paymentId) || getStringField(p.transactionId) || getStringField(p._id) || `PAY-DASH-${idx}`;
+        const bookingId = getStringField(p.bookingId) || paymentId;
+        const amountNum = Number(p.amount ?? 0);
+        const apptRaw =
+          typeof p.appointment === 'object' && p.appointment !== null
+            ? (p.appointment as Record<string, unknown>)
+            : null;
+        return {
+          _id: getStringField(p._id) || paymentId,
+          paymentId,
+          transactionId: getStringField(p.transactionId),
+          bookingId,
+          amount: Number.isFinite(amountNum) ? amountNum : 0,
+          currency: getStringField(p.currency) || 'INR',
+          method: getStringField(p.method) || getStringField(p.paymentMethod) || 'Online',
+          status: getStringField(p.status) || 'Paid',
+          createdAt: getStringField(p.createdAt) || new Date().toISOString(),
+          appointment: apptRaw
+            ? {
+                service: getStringField(apptRaw.service),
+                category: getStringField(apptRaw.category),
+                package: getStringField(apptRaw.package),
+                patientName: getStringField(apptRaw.patientName),
+                phone: getStringField(apptRaw.phone),
+              }
+            : {
+                service: getStringField(p.service) || getStringField(p.serviceName),
+                package: getStringField(p.package),
+              },
+        };
+      });
   },
 
   async createRazorpayOrder(payload: { bookingId: string; amount: number }) {

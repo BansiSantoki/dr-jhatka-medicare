@@ -22,6 +22,7 @@ import { AppAssets } from '../constants/assets';
 import { AppColors, AppGradients, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
+import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { HealthcareRepository } from '../repositories/healthcareRepository';
@@ -30,6 +31,7 @@ import { PhysiotherapyData } from '../repositories/physiotherapyData';
 import { bookingsApi } from '../services/bookingsApi';
 import { catalogApi } from '../services/catalogApi';
 import { BookingModel, PhysioDepartment, PhysioPackage, PhysioProblem, ServiceModel } from '../types/models';
+import { extractPhone10 } from '../utils/profileUtils';
 import { AppIcon } from '../components/AppIcon';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'PhysiotherapyService'>;
@@ -100,7 +102,10 @@ export const PhysiotherapyServiceScreen: React.FC<Props> = ({ navigation, route 
   const [patientName, setPatientName] = useState(
     user.name && user.name !== 'Patient' ? user.name : healthCard.name || 'Patient'
   );
-  const [patientPhone, setPatientPhone] = useState(user.phone || healthCard.phone || '');
+  const {
+    phone: patientPhone,
+    setPhone: setPatientPhone,
+  } = useProfilePhoneField();
   const [address, setAddress] = useState(
     user.address || healthCard.address || 'Lucknow, Uttar Pradesh'
   );
@@ -128,17 +133,10 @@ export const PhysiotherapyServiceScreen: React.FC<Props> = ({ navigation, route 
       return prev;
     });
 
-    const validUserPhone = (user.phone || '').replace(/\D/g, '').length >= 10 ? user.phone : '';
-    const validCardPhone =
-      (healthCard.phone || '').replace(/\D/g, '').length >= 10 && user.patientId ? healthCard.phone : '';
-    if (validUserPhone || validCardPhone) {
-      setPatientPhone((prev) => (prev.replace(/\D/g, '').length >= 10 ? prev : validUserPhone || validCardPhone));
-    }
-
     if (user.address) {
       setAddress((prev) => (!prev || prev === 'Lucknow, Uttar Pradesh' ? user.address : prev));
     }
-  }, [healthCard.name, healthCard.phone, user.address, user.name, user.patientId, user.phone]);
+  }, [healthCard.name, user.address, user.name]);
 
   const relatedScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sliderIndexRef = useRef(0);
@@ -320,7 +318,8 @@ export const PhysiotherapyServiceScreen: React.FC<Props> = ({ navigation, route 
     setIsCustomPackage(savedDraft.isCustomPackage ?? false);
     setCustomSessions(savedDraft.customSessions ?? 10);
     if (savedDraft.patientName) setPatientName(savedDraft.patientName);
-    if (savedDraft.patientPhone) setPatientPhone(savedDraft.patientPhone);
+    const draftPhone = extractPhone10(savedDraft.patientPhone);
+    if (draftPhone) setPatientPhone(draftPhone);
     if (savedDraft.address) setAddress(savedDraft.address);
     const step = savedDraft.stepIndex >= 0 && savedDraft.stepIndex < 8 ? savedDraft.stepIndex : 1;
     setSavedDraft(null);
@@ -1049,7 +1048,7 @@ export const PhysiotherapyServiceScreen: React.FC<Props> = ({ navigation, route 
                         color={isSelected ? AppColors.primary : AppColors.textLight}
                       />
                       <Text style={styles.pkgCardTitle}>{pkg.title}</Text>
-                      {pkg.badge && (
+                      {pkg.badge ? (
                         <View
                           style={[
                             styles.pkgBadge,
@@ -1073,14 +1072,14 @@ export const PhysiotherapyServiceScreen: React.FC<Props> = ({ navigation, route 
                             {pkg.badge}
                           </Text>
                         </View>
-                      )}
+                      ) : null}
                     </View>
                     <View style={{ paddingLeft: 32, marginTop: 8 }}>
                       <View style={styles.pkgPriceRow}>
                         <Text style={styles.pkgPrice}>₹{Math.round(pkg.price)}</Text>
-                        {pkg.originalPrice && (
+                        {typeof pkg.originalPrice === 'number' && pkg.originalPrice > 0 ? (
                           <Text style={styles.pkgOrigPrice}>₹{Math.round(pkg.originalPrice)}</Text>
-                        )}
+                        ) : null}
                       </View>
                       <Text style={styles.pkgDesc}>{pkg.description}</Text>
                     </View>

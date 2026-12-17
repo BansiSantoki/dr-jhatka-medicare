@@ -4,6 +4,7 @@ function stripTrailingSlash(url: string): string {
 
 const DEFAULT_WEB_BASE_URL = 'https://jatka-doctor.vercel.app';
 const DEFAULT_API_BASE_URL = `${DEFAULT_WEB_BASE_URL}/api`;
+const DEFAULT_RECAPTCHA_SITE_KEY = '6LcUgeEsAAAAAIroLaXCb74On6jLf9mLI1pMOIBG';
 
 export const AppEnv = {
   apiBaseUrl: stripTrailingSlash(process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API_BASE_URL),
@@ -13,5 +14,7 @@ export const AppEnv = {
   googleWebClientId: process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID || '',
   googleAndroidClientId: process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID || '',
   googleIosClientId: process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID || '',
+  recaptchaSiteKey:
+    process.env.EXPO_PUBLIC_RECAPTCHA_SITE_KEY || DEFAULT_RECAPTCHA_SITE_KEY,
   appScheme: 'drjhatka',
 } as const;

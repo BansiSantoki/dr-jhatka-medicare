@@ -156,6 +156,24 @@ export const HomeDrawer: React.FC<HomeDrawerProps> = ({ visible, onClose }) => {
       label: 'Free Digital Health Card',
       icon: 'badge',
       onPress: () => navigation.navigate('HealthCard'),
+    },
+    {
+      id: 'health-camps',
+      label: 'Free Health Camps',
+      icon: 'event-available',
+      onPress: () => navigation.navigate('HealthCamps'),
+    },
+    {
+      id: 'care-gallery',
+      label: 'Clinic & Care Gallery',
+      icon: 'photo-library',
+      onPress: () => navigation.navigate('Gallery'),
+    },
+    {
+      id: 'partner-join',
+      label: 'Partner With Us',
+      icon: 'handshake',
+      onPress: () => navigation.navigate('PartnerRegistration'),
       sectionBreakAfter: true,
     },
     {
