@@ -172,13 +172,16 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
 
   const cards = useMemo<PopularServiceCard[]>(
     () =>
-      items.map((item) => ({
-        id: item.id,
-        name: item.serviceName?.trim() || item.title.trim(),
-        timeLabel: getEstimatedTime(item) || 'Time confirmed during booking',
-        service: toServiceModel(item, servicesCatalog),
-        image: resolveBackendImage(item.image, item.imageFileId),
-      })),
+      items.map((item) => {
+        const service = toServiceModel(item, servicesCatalog);
+        return {
+          id: item.id,
+          name: item.serviceName?.trim() || item.title.trim(),
+          timeLabel: getEstimatedTime(item) || 'Time confirmed during booking',
+          service,
+          image: service.image,
+        };
+      }),
     [items, servicesCatalog]
   );
   const loopedCards = useMemo(
