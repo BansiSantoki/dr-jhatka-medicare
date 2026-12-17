@@ -105,11 +105,9 @@ function toServiceModel(item: BackendPopularService, servicesCatalog: ServiceMod
   );
   const duration = getEstimatedTime(item) || matchedPackage?.duration || '';
   const packageDetails = toServicePackage(item, name, duration, matchedPackage);
-  const image = resolveBackendImage(
-    item.image,
-    item.imageFileId,
-    matchedService?.image || AppAssets.serviceDoctorVisit
-  );
+  const image =
+    matchedService?.image ||
+    resolveBackendImage(item.image, item.imageFileId, AppAssets.serviceDoctorVisit);
   const price = Number.isFinite(item.price) ? item.price : matchedService?.basePrice ?? 0;
   const category =
     matchedService?.category ||
@@ -171,8 +169,8 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
   const itemStep = cardWidth + 12;
 
   const cards = useMemo<PopularServiceCard[]>(
-    () =>
-      items.map((item) => {
+    () => {
+      const popularCards = items.map((item) => {
         const service = toServiceModel(item, servicesCatalog);
         return {
           id: item.id,
@@ -181,7 +179,34 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
           service,
           image: service.image,
         };
-      }),
+      });
+
+      const healthCardService = servicesCatalog.find(
+        (service) =>
+          service.id === 'health_card_1' ||
+          service.name.toLowerCase().includes('health card')
+      );
+
+      if (
+        healthCardService &&
+        !popularCards.some(
+          (card) =>
+            card.service.id === healthCardService.id ||
+            card.name.toLowerCase().includes('health card') ||
+            card.service.name.toLowerCase().includes('health card')
+        )
+      ) {
+        popularCards.push({
+          id: healthCardService.id,
+          name: healthCardService.name,
+          timeLabel: 'Instant',
+          service: healthCardService,
+          image: healthCardService.image,
+        });
+      }
+
+      return popularCards;
+    },
     [items, servicesCatalog]
   );
   const loopedCards = useMemo(

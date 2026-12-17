@@ -67,6 +67,10 @@ const HomeAutoBannerSlider: React.FC = () => {
   const scrollOffsetRef = useRef(0);
   const interactionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const banners = [
+    {
+      image: AppAssets.serviceHealthCard,
+      onPress: () => navigation.navigate('HealthCard'),
+    },
     { image: AppAssets.homeCarouselPhysio, onPress: () => navigation.navigate('PhysiotherapyService') },
     {
       image: AppAssets.homeCarouselAmbulance,
@@ -649,6 +653,45 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
           <View>
             {/* 2. HERO AUTO-ROTATING BANNER SLIDER */}
             <HomeAutoBannerSlider />
+
+            {/* Priority actions */}
+            <View style={styles.priorityActionsRow}>
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => navigation.navigate('HealthCard')}
+                style={[styles.priorityActionCard, styles.priorityHealthCard]}
+                accessibilityRole="button"
+                accessibilityLabel="Create your free health card"
+              >
+                <View style={styles.priorityIconWrap}>
+                  <MaterialIcons name="badge" size={22} color="#FFFFFF" />
+                </View>
+                <View style={styles.priorityTextWrap}>
+                  <Text style={styles.priorityTitle}>Free Health Card</Text>
+                  <Text style={styles.prioritySubtitle}>Get lifetime digital card</Text>
+                </View>
+                <MaterialIcons name="arrow-forward" size={18} color="#FFFFFF" />
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                activeOpacity={0.88}
+                onPress={() => navigation.navigate('HealthCamps')}
+                style={[styles.priorityActionCard, styles.priorityCampCard]}
+                accessibilityRole="button"
+                accessibilityLabel="View upcoming health camps"
+              >
+                <View style={[styles.priorityIconWrap, styles.priorityCampIconWrap]}>
+                  <MaterialIcons name="event-available" size={22} color={AppColors.primaryEmerald} />
+                </View>
+                <View style={styles.priorityTextWrap}>
+                  <Text style={[styles.priorityTitle, styles.priorityCampTitle]}>Health Camps</Text>
+                  <Text style={[styles.prioritySubtitle, styles.priorityCampSubtitle]}>
+                    Free check-ups near you
+                  </Text>
+                </View>
+                <MaterialIcons name="arrow-forward" size={18} color={AppColors.primaryEmerald} />
+              </TouchableOpacity>
+            </View>
 
             {/* 3. POPULAR HEALTH PROBLEMS */}
             <View style={styles.sectionHeader}>
@@ -1627,6 +1670,63 @@ const styles = StyleSheet.create({
   bannerDotInactive: {
     width: 6,
     backgroundColor: '#CBD5E1',
+  },
+  priorityActionsRow: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 8,
+  },
+  priorityActionCard: {
+    flex: 1,
+    minHeight: 72,
+    borderRadius: 16,
+    paddingHorizontal: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    ...createShadow('#0F172A', 0.07, 7, 3, 2),
+  },
+  priorityHealthCard: {
+    backgroundColor: AppColors.primaryEmerald,
+  },
+  priorityCampCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBEAD8',
+  },
+  priorityIconWrap: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  priorityCampIconWrap: {
+    backgroundColor: '#E8F6EF',
+  },
+  priorityTextWrap: {
+    flex: 1,
+    marginHorizontal: 7,
+  },
+  priorityTitle: {
+    fontFamily: FontFamily.extraBold,
+    fontSize: 12,
+    lineHeight: 16,
+    color: '#FFFFFF',
+  },
+  priorityCampTitle: {
+    color: AppColors.textDark,
+  },
+  prioritySubtitle: {
+    marginTop: 2,
+    fontFamily: FontFamily.medium,
+    fontSize: 9,
+    lineHeight: 12,
+    color: 'rgba(255,255,255,0.88)',
+  },
+  priorityCampSubtitle: {
+    color: AppColors.textSlate,
   },
   sectionHeader: {
     flexDirection: 'row',
