@@ -2,9 +2,9 @@ function stripTrailingSlash(url: string): string {
   return url.replace(/\/+$/, '');
 }
 
-const DEFAULT_WEB_BASE_URL = 'https://jatka-doctor.vercel.app';
+const DEFAULT_WEB_BASE_URL = 'https://jatka-doctor-ten.vercel.app';
 const DEFAULT_API_BASE_URL = `${DEFAULT_WEB_BASE_URL}/api`;
-const DEFAULT_RECAPTCHA_SITE_KEY = '6LcUgeEsAAAAAIroLaXCb74On6jLf9mLI1pMOIBG';
+const DEFAULT_RECAPTCHA_SITE_KEY = '6LfwM-YsAAAAAHmEJ3u32vf5rlcyFM-cbr8Ct9iQ';
 
 export const AppEnv = {
   apiBaseUrl: stripTrailingSlash(process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API_BASE_URL),
