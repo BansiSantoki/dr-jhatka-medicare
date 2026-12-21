@@ -27,7 +27,6 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Login'>;
 export const LoginScreen: React.FC<Props> = ({ navigation }) => {
   const { authLoading, sendOtp, verifyOtp, showToast } = useApp();
   const { signInWithGoogle, googleLoading, googleError, clearGoogleError } = useGoogleAuth();
-  const [isEmail, setIsEmail] = useState(false);
   const [inputValue, setInputValue] = useState('');
   const [errorText, setErrorText] = useState<string | null>(null);
 
@@ -52,16 +51,8 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
 
   const onGetOtp = async () => {
     const val = inputValue.trim();
-    if (!val) {
-      setErrorText(!isEmail ? 'Please enter mobile number' : 'Please enter email');
-      return;
-    }
-    if (!isEmail && val.length < 10) {
-      setErrorText('Please enter a valid 10-digit mobile number');
-      return;
-    }
-    if (isEmail && (!val.includes('@') || !val.includes('.'))) {
-      setErrorText('Please enter a valid email address');
+    if (!val || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val)) {
+      setErrorText('Please enter a valid email address for OTP login');
       return;
     }
     setErrorText(null);
@@ -104,12 +95,7 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
     }
   };
 
-  const isTargetEmail = otpTarget.includes('@');
-  const displayTarget = isTargetEmail
-    ? otpTarget
-    : otpTarget.startsWith('+91')
-    ? otpTarget
-    : `+91 ${otpTarget}`;
+  const displayTarget = otpTarget;
 
   return (
     <SafeAreaView style={styles.container}>
@@ -131,45 +117,20 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
           <Text style={styles.welcomeSubtitle}>Login to continue</Text>
           <View style={{ height: 30 }} />
 
-          {/* Mobile / Email Toggle */}
+          {/* Email OTP Notice Pill */}
           <View style={styles.toggleContainer}>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => {
-                if (isEmail) {
-                  setIsEmail(false);
-                  setInputValue('9876543210');
-                  setErrorText(null);
-                }
-              }}
-              style={[styles.toggleBtn, !isEmail && styles.toggleBtnActive]}
-            >
-              <Text style={[styles.toggleText, !isEmail && styles.toggleTextActive]}>
-                Mobile Number
+            <View style={[styles.toggleBtn, styles.toggleBtnActive]}>
+              <Text style={[styles.toggleText, styles.toggleTextActive]}>
+                Login with Email OTP
               </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              activeOpacity={0.8}
-              onPress={() => {
-                if (!isEmail) {
-                  setIsEmail(true);
-                  setInputValue('patient@gmail.com');
-                  setErrorText(null);
-                }
-              }}
-              style={[styles.toggleBtn, isEmail && styles.toggleBtnActive]}
-            >
-              <Text style={[styles.toggleText, isEmail && styles.toggleTextActive]}>
-                Email Address
-              </Text>
-            </TouchableOpacity>
+            </View>
           </View>
           <View style={{ height: 18 }} />
 
-          {/* Dynamic Input Field */}
+          {/* Email Input Field */}
           <View style={[styles.inputBox, errorText ? styles.inputBoxError : null]}>
             <View style={styles.prefixBox}>
-              <Text style={styles.prefixText}>{!isEmail ? '+91' : '@'}</Text>
+              <Text style={styles.prefixText}>@</Text>
             </View>
             <TextInput
               value={inputValue}
@@ -177,9 +138,9 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
                 setInputValue(v);
                 if (errorText) setErrorText(null);
               }}
-              placeholder={!isEmail ? 'Mobile Number' : 'Email Address'}
+              placeholder="Email Address (OTP sent to email)"
               placeholderTextColor={AppColors.textLight}
-              keyboardType={!isEmail ? 'phone-pad' : 'email-address'}
+              keyboardType="email-address"
               autoCapitalize="none"
               style={styles.textInput}
             />
@@ -306,10 +267,15 @@ export const LoginScreen: React.FC<Props> = ({ navigation }) => {
             </TouchableOpacity>
 
             <TouchableOpacity
-              onPress={() => showToast('Demo OTP: 1234 auto-filled')}
+              disabled={authLoading}
+              onPress={() => {
+                void sendOtp(otpTarget).then((ok) => {
+                  if (ok) showToast(`OTP resent to ${otpTarget}`);
+                });
+              }}
               style={styles.resendBtn}
             >
-              <Text style={styles.resendText}>Resend Code in 00:30</Text>
+              <Text style={styles.resendText}>Resend Email OTP</Text>
             </TouchableOpacity>
           </View>
         </KeyboardAvoidingView>

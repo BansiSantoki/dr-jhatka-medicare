@@ -96,8 +96,11 @@ export function mapBackendPatientToUser(
 
 export interface UpdatePatientProfilePayload {
   mobile: string;
+  email?: string;
+  name?: string;
   age: number;
   gender: string;
+  bloodGroup?: string;
   address?: string;
   pincode?: string;
   whatsappNumber?: string;

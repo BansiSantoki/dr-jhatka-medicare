@@ -224,6 +224,12 @@ interface AppContextValue {
   completeGoogleLoginSession: (token: string, patient: BackendPatientProfile) => Promise<UserModel>;
   logout: () => Promise<void>;
   updateUser: (u: UserModel) => Promise<void>;
+  sendContactUpdateOtp: (params: {
+    target: 'mobile' | 'email';
+    newValue: string;
+  }) => Promise<{ message?: string; devOtp?: string; deliveredToEmail: string }>;
+  verifyAndUpdateMobile: (params: { newMobile: string; otp: string }) => Promise<UserModel>;
+  verifyAndUpdateEmail: (params: { newEmail: string; otp: string }) => Promise<UserModel>;
   savePatientProfile: (params: {
     name?: string;
     mobile: string;
@@ -800,18 +806,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [hideToast, toastAnim]
   );
 
-  // Auth methods
+  // Auth methods (OTP delivered via Email only)
   const sendOtp = useCallback(async (identifier: string) => {
     setAuthLoading(true);
     try {
-      const clean = identifier.trim();
-      const isEmail = clean.includes('@');
-      const digits = clean.replace(/\D/g, '').slice(-10);
-      const res = await healthCardApi.sendOtp(
-        isEmail
-          ? { email: clean, channel: 'email' }
-          : { mobile: digits, channel: 'sms' }
-      );
+      const clean = identifier.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) {
+        showToast('OTP login is only available via Email Address.', {
+          backgroundColor: AppColors.error,
+        });
+        return false;
+      }
+      const res = await healthCardApi.sendOtp({ email: clean, channel: 'email' });
       if (res?.otp) {
         showToast(`Verification OTP: ${res.otp}`, { backgroundColor: AppColors.primaryDark });
       }
@@ -829,11 +835,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const verifyOtp = useCallback(async (identifier: string, otp: string) => {
     setAuthLoading(true);
     try {
-      const clean = identifier.trim();
-      const isEmail = clean.includes('@');
-      const digits = clean.replace(/\D/g, '').slice(-10);
+      const clean = identifier.trim().toLowerCase();
+      if (!clean.includes('@')) {
+        showToast('Please enter the OTP sent to your email address.', {
+          backgroundColor: AppColors.error,
+        });
+        return false;
+      }
       const res = await healthCardApi.verifyOtp({
-        ...(isEmail ? { email: clean } : { mobile: digits }),
+        email: clean,
         otp: otp.trim(),
       });
       if (!res?.success || !res?.patient) {
@@ -843,11 +853,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
 
-      const baseMappedUser = mapBackendPatientToUser(res.patient, selectedCity);
-      const mappedUser: UserModel = {
-        ...baseMappedUser,
-        phone: baseMappedUser.phone || (isEmail ? '' : `+91 ${digits}`),
-      };
+      const mappedUser = mapBackendPatientToUser(res.patient, selectedCity);
       const token = res.token || '';
       setUser(mappedUser);
       setAuthToken(token || null);
@@ -864,11 +870,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       bookingsApi
-        .getPatientBookings(
-          mappedUser.phone || digits,
-          digits ? [digits] : [],
-          mappedUser.patientId
-        )
+        .getPatientBookings(mappedUser.phone, [], mappedUser.patientId)
         .then(async (remoteBookings) => {
           const storedLocal = await LocalStorageRepository.getBookings();
           setBookings((prev) => {
@@ -1040,11 +1042,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         city: cleanCity,
       };
 
+      const lockedPatientId =
+        (user.patientId && user.patientId !== DEMO_PATIENT_ID ? user.patientId : undefined) ||
+        (healthCard.patientId && healthCard.patientId !== DEMO_PATIENT_ID
+          ? healthCard.patientId
+          : undefined);
+
       const mergeServerPatient = (serverPatient: BackendPatientProfile) => {
         const serverUser = mapBackendPatientToUser(serverPatient, cleanCity);
         mergedUser = {
           ...mergedUser,
           ...serverUser,
+          patientId: lockedPatientId || serverUser.patientId || mergedUser.patientId,
           name: cleanName || serverUser.name,
           phone: serverUser.phone || `+91 ${cleanMobile}`,
           whatsappNumber: serverUser.whatsappNumber || `+91 ${cleanWhatsapp}`,
@@ -1060,8 +1069,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         try {
           const res = await authApi.updatePatientProfile({
             mobile: cleanMobile,
+            email: user.email?.trim() || undefined,
+            name: cleanName,
             age: params.age,
             gender: params.gender,
+            bloodGroup: cleanBlood || undefined,
             address: cleanAddress,
             pincode: cleanPincode,
             whatsappNumber: cleanWhatsapp,
@@ -1086,11 +1098,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
 
       const candidatePid =
+        lockedPatientId ||
         (mergedUser.patientId && mergedUser.patientId !== DEMO_PATIENT_ID
           ? mergedUser.patientId
-          : undefined) ||
-        (healthCard.patientId && healthCard.patientId !== DEMO_PATIENT_ID
-          ? healthCard.patientId
           : undefined);
 
       let realPid = candidatePid;
@@ -1219,6 +1229,226 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return mergedUser;
     },
     [authToken, healthCard.patientId, isLoggedIn, selectedCity, user]
+  );
+
+  const sendContactUpdateOtp = useCallback(
+    async (params: {
+      target: 'mobile' | 'email';
+      newValue: string;
+    }): Promise<{ message?: string; devOtp?: string; deliveredToEmail: string }> => {
+      if (params.target === 'mobile') {
+        const cleanMobile = extractPhone10(params.newValue);
+        if (cleanMobile.length !== 10) {
+          throw new Error('Please enter a valid 10-digit mobile number.');
+        }
+        const currentMobile = extractPhone10(user.phone);
+        if (currentMobile && cleanMobile === currentMobile) {
+          throw new Error('This mobile number is already saved in your profile.');
+        }
+        const targetEmail = (user.email || '').trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
+          throw new Error(
+            'Please add & verify your Email Address first — OTP is sent only via Email.'
+          );
+        }
+        const res = await healthCardApi.sendOtp({ channel: 'email', email: targetEmail });
+        if (!res?.success) {
+          throw new Error(res?.message || 'Unable to send verification OTP to your email.');
+        }
+        return { message: res.message, devOtp: res.otp, deliveredToEmail: targetEmail };
+      }
+
+      const cleanEmail = params.newValue.trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        throw new Error('Please enter a valid email address.');
+      }
+      if (user.email?.trim().toLowerCase() === cleanEmail) {
+        throw new Error('This email address is already saved in your profile.');
+      }
+      const res = await healthCardApi.sendOtp({ channel: 'email', email: cleanEmail });
+      if (!res?.success) {
+        throw new Error(res?.message || 'Unable to send verification OTP to this email.');
+      }
+      return { message: res.message, devOtp: res.otp, deliveredToEmail: cleanEmail };
+    },
+    [user.email, user.phone]
+  );
+
+  const verifyAndUpdateMobile = useCallback(
+    async (params: { newMobile: string; otp: string }): Promise<UserModel> => {
+      const cleanMobile = extractPhone10(params.newMobile);
+      const cleanOtp = params.otp.trim();
+      if (cleanMobile.length !== 10) {
+        throw new Error('Please enter a valid 10-digit mobile number.');
+      }
+      if (cleanOtp.length < 4) {
+        throw new Error('Please enter the verification OTP sent to your email.');
+      }
+      const verificationEmail = (user.email || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(verificationEmail)) {
+        throw new Error('Please verify your Email Address first before updating mobile.');
+      }
+
+      // OTP is always verified via Email, never SMS
+      const verifyRes = await healthCardApi.verifyOtp({
+        email: verificationEmail,
+        otp: cleanOtp,
+      });
+      if (verifyRes?.success === false || (!verifyRes?.success && !verifyRes?.verified)) {
+        throw new Error(verifyRes?.message || 'Invalid or expired Email OTP. Please try again.');
+      }
+
+      // Preserve existing Patient ID strictly: never swap accounts or change patientId
+      const lockedPatientId =
+        (user.patientId && user.patientId !== DEMO_PATIENT_ID ? user.patientId : undefined) ||
+        (healthCard.patientId && healthCard.patientId !== DEMO_PATIENT_ID
+          ? healthCard.patientId
+          : undefined);
+
+      const oldMobile = extractPhone10(user.phone);
+      const oldWhatsapp = extractPhone10(user.whatsappNumber);
+      const nextWhatsapp =
+        !oldWhatsapp || oldWhatsapp === oldMobile ? `+91 ${cleanMobile}` : user.whatsappNumber;
+
+      const token = authToken || (await LocalStorageRepository.getAuthToken());
+      let backendUpdated = false;
+
+      if (lockedPatientId) {
+        await healthCardApi.updateHealthCardProfile({
+          patientId: lockedPatientId,
+          mobile: cleanMobile,
+          whatsappNumber: extractPhone10(nextWhatsapp) || cleanMobile,
+          email: user.email?.trim() || undefined,
+        });
+        backendUpdated = true;
+      }
+
+      if (token) {
+        try {
+          await authApi.updatePatientProfile({
+            mobile: cleanMobile,
+            email: user.email?.trim() || undefined,
+            name: user.name && user.name !== 'Patient' ? user.name : undefined,
+            age: user.age ?? 25,
+            gender: user.gender || 'Male',
+            address: user.address || undefined,
+            pincode: user.pincode || undefined,
+            whatsappNumber: extractPhone10(nextWhatsapp) || cleanMobile,
+          });
+          backendUpdated = true;
+        } catch (err) {
+          if (!backendUpdated) throw err;
+        }
+      }
+
+      const updatedUser: UserModel = {
+        ...user,
+        patientId: lockedPatientId || user.patientId,
+        phone: `+91 ${cleanMobile}`,
+        whatsappNumber: nextWhatsapp,
+      };
+      setUser(updatedUser);
+      await LocalStorageRepository.saveUser(updatedUser);
+
+      setHealthCard((prev) => {
+        const updatedCard: HealthCardModel = {
+          ...prev,
+          patientId: lockedPatientId || prev.patientId,
+          phone: updatedUser.phone,
+        };
+        void LocalStorageRepository.saveHealthCard(updatedCard);
+        return updatedCard;
+      });
+
+      void bookingsApi
+        .getPatientBookings(updatedUser.phone, [cleanMobile], updatedUser.patientId)
+        .then(async (remoteBookings) => {
+          if (remoteBookings.length === 0) return;
+          const storedLocal = await LocalStorageRepository.getBookings();
+          setBookings((prev) => {
+            const base = prev.length > 0 ? prev : storedLocal;
+            const merged = mergeBookingLists(base, remoteBookings);
+            void LocalStorageRepository.saveBookings(merged);
+            setLatestBooking(merged[0] ?? null);
+            return merged;
+          });
+        })
+        .catch(() => {});
+
+      return updatedUser;
+    },
+    [authToken, healthCard.patientId, user]
+  );
+
+  const verifyAndUpdateEmail = useCallback(
+    async (params: { newEmail: string; otp: string }): Promise<UserModel> => {
+      const cleanEmail = params.newEmail.trim().toLowerCase();
+      const cleanOtp = params.otp.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        throw new Error('Please enter a valid email address.');
+      }
+      if (cleanOtp.length < 4) {
+        throw new Error('Please enter the email verification OTP.');
+      }
+
+      const verifyRes = await healthCardApi.verifyOtp({
+        email: cleanEmail,
+        otp: cleanOtp,
+      });
+      if (verifyRes?.success === false || (!verifyRes?.success && !verifyRes?.verified)) {
+        throw new Error(verifyRes?.message || 'Invalid or expired OTP. Please try again.');
+      }
+
+      // Preserve existing Patient ID strictly: never swap accounts or change patientId
+      const lockedPatientId =
+        (user.patientId && user.patientId !== DEMO_PATIENT_ID ? user.patientId : undefined) ||
+        (healthCard.patientId && healthCard.patientId !== DEMO_PATIENT_ID
+          ? healthCard.patientId
+          : undefined);
+
+      const token = authToken || (await LocalStorageRepository.getAuthToken());
+      const currentMobile10 =
+        extractPhone10(user.phone) || extractPhone10(healthCard.phone);
+      let backendUpdated = false;
+
+      if (lockedPatientId) {
+        await healthCardApi.updateHealthCardProfile({
+          patientId: lockedPatientId,
+          email: cleanEmail,
+          mobile: currentMobile10 || undefined,
+        });
+        backendUpdated = true;
+      }
+
+      if (token && currentMobile10.length === 10) {
+        try {
+          await authApi.updatePatientProfile({
+            mobile: currentMobile10,
+            email: cleanEmail,
+            name: user.name && user.name !== 'Patient' ? user.name : undefined,
+            age: user.age ?? 25,
+            gender: user.gender || 'Male',
+            address: user.address || undefined,
+            pincode: user.pincode || undefined,
+            whatsappNumber: extractPhone10(user.whatsappNumber) || currentMobile10,
+          });
+          backendUpdated = true;
+        } catch (err) {
+          if (!backendUpdated) throw err;
+        }
+      }
+
+      const updatedUser: UserModel = {
+        ...user,
+        patientId: lockedPatientId || user.patientId,
+        email: cleanEmail,
+      };
+      setUser(updatedUser);
+      await LocalStorageRepository.saveUser(updatedUser);
+
+      return updatedUser;
+    },
+    [authToken, healthCard.patientId, healthCard.phone, user]
   );
 
   // Location methods
@@ -2238,6 +2468,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     completeGoogleLoginSession,
     logout,
     updateUser,
+    sendContactUpdateOtp,
+    verifyAndUpdateMobile,
+    verifyAndUpdateEmail,
     savePatientProfile,
     selectedCity,
     citySearchQuery,

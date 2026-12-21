@@ -15,8 +15,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { AppColors, createShadow } from '../constants/colors';
 import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
-import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
-import { extractPhone10 } from '../utils/profileUtils';
+import { DEMO_PATIENT_ID, extractPhone10, resolveProfilePhone10 } from '../utils/profileUtils';
 
 const GENDERS = ['Male', 'Female', 'Other'] as const;
 const BLOOD_GROUPS = ['O+', 'O-', 'A+', 'A-', 'B+', 'B-', 'AB+', 'AB-'] as const;
@@ -50,16 +49,52 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
   isIncompleteProfile,
   onClose,
 }) => {
-  const { user, selectedCity, savePatientProfile, showToast } = useApp();
+  const {
+    user,
+    healthCard,
+    selectedCity,
+    savePatientProfile,
+    sendContactUpdateOtp,
+    verifyAndUpdateMobile,
+    verifyAndUpdateEmail,
+    showToast,
+  } = useApp();
 
+  const currentPhone10 = resolveProfilePhone10(user, healthCard);
+  const currentEmail = (user.email || '').trim();
+  const lockedPatientId =
+    user.patientId && user.patientId !== DEMO_PATIENT_ID
+      ? user.patientId
+      : healthCard.patientId && healthCard.patientId !== DEMO_PATIENT_ID
+      ? healthCard.patientId
+      : '';
+
+  // Mobile Edit & OTP Verify state
+  const [editingMobile, setEditingMobile] = useState(false);
+  const [newMobileInput, setNewMobileInput] = useState('');
+  const [mobileOtpSent, setMobileOtpSent] = useState(false);
+  const [mobileOtpInput, setMobileOtpInput] = useState('');
+  const [sendingMobileOtp, setSendingMobileOtp] = useState(false);
+  const [verifyingMobile, setVerifyingMobile] = useState(false);
+  const [mobileVerifyError, setMobileVerifyError] = useState('');
+
+  // Email Edit & OTP Verify state
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [newEmailInput, setNewEmailInput] = useState('');
+  const [emailOtpSent, setEmailOtpSent] = useState(false);
+  const [emailOtpInput, setEmailOtpInput] = useState('');
+  const [sendingEmailOtp, setSendingEmailOtp] = useState(false);
+  const [verifyingEmail, setVerifyingEmail] = useState(false);
+  const [emailVerifyError, setEmailVerifyError] = useState('');
+
+  // General profile details
   const initialName = user.name && user.name !== 'Patient' ? user.name : '';
-  const { phone: mobile, setPhone: setMobile } = useProfilePhoneField();
-  const initialWhatsapp = extractPhone10(user.whatsappNumber) || extractPhone10(user.phone);
+  const initialWhatsapp = extractPhone10(user.whatsappNumber) || currentPhone10;
 
   const [name, setName] = useState(initialName);
   const [whatsappNumber, setWhatsappNumber] = useState(initialWhatsapp);
   const [sameAsMobile, setSameAsMobile] = useState(
-    !user.whatsappNumber || initialWhatsapp === extractPhone10(user.phone)
+    !user.whatsappNumber || initialWhatsapp === currentPhone10
   );
   const [age, setAge] = useState(user.age !== undefined ? String(user.age) : '');
   const [gender, setGender] = useState(user.gender || 'Male');
@@ -69,13 +104,135 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
   const [errorText, setErrorText] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const openMobileEditor = () => {
+    setMobileVerifyError('');
+    setNewMobileInput(currentPhone10);
+    setMobileOtpSent(false);
+    setMobileOtpInput('');
+    setEditingMobile(true);
+  };
+
+  const closeMobileEditor = () => {
+    setEditingMobile(false);
+    setMobileOtpSent(false);
+    setMobileOtpInput('');
+    setMobileVerifyError('');
+  };
+
+  const handleSendMobileOtp = async () => {
+    if (sendingMobileOtp) return;
+    setMobileVerifyError('');
+    setSendingMobileOtp(true);
+    try {
+      const res = await sendContactUpdateOtp({ target: 'mobile', newValue: newMobileInput });
+      setMobileOtpSent(true);
+      if (res.devOtp) {
+        setMobileOtpInput(res.devOtp);
+      }
+      showToast(res.message || `OTP sent to ${res.deliveredToEmail}`, {
+        backgroundColor: AppColors.primaryDark,
+      });
+    } catch (err) {
+      setMobileVerifyError(
+        err instanceof Error ? err.message : 'Unable to send verification OTP to email.'
+      );
+    } finally {
+      setSendingMobileOtp(false);
+    }
+  };
+
+  const handleVerifyMobile = async () => {
+    if (verifyingMobile) return;
+    setMobileVerifyError('');
+    setVerifyingMobile(true);
+    try {
+      const updated = await verifyAndUpdateMobile({
+        newMobile: newMobileInput,
+        otp: mobileOtpInput,
+      });
+      const updated10 = extractPhone10(updated.phone);
+      if (sameAsMobile && updated10) {
+        setWhatsappNumber(updated10);
+      }
+      closeMobileEditor();
+      showToast(`Mobile verified & updated to +91 ${updated10}`, {
+        backgroundColor: AppColors.primaryDark,
+      });
+    } catch (err) {
+      setMobileVerifyError(
+        err instanceof Error ? err.message : 'Mobile verification failed.'
+      );
+    } finally {
+      setVerifyingMobile(false);
+    }
+  };
+
+  const openEmailEditor = () => {
+    setEmailVerifyError('');
+    setNewEmailInput(currentEmail);
+    setEmailOtpSent(false);
+    setEmailOtpInput('');
+    setEditingEmail(true);
+  };
+
+  const closeEmailEditor = () => {
+    setEditingEmail(false);
+    setEmailOtpSent(false);
+    setEmailOtpInput('');
+    setEmailVerifyError('');
+  };
+
+  const handleSendEmailOtp = async () => {
+    if (sendingEmailOtp) return;
+    setEmailVerifyError('');
+    setSendingEmailOtp(true);
+    try {
+      const res = await sendContactUpdateOtp({ target: 'email', newValue: newEmailInput });
+      setEmailOtpSent(true);
+      if (res.devOtp) {
+        setEmailOtpInput(res.devOtp);
+      }
+      showToast(res.message || `Verification OTP sent to ${res.deliveredToEmail}`, {
+        backgroundColor: AppColors.primaryDark,
+      });
+    } catch (err) {
+      setEmailVerifyError(
+        err instanceof Error ? err.message : 'Unable to send verification code.'
+      );
+    } finally {
+      setSendingEmailOtp(false);
+    }
+  };
+
+  const handleVerifyEmail = async () => {
+    if (verifyingEmail) return;
+    setEmailVerifyError('');
+    setVerifyingEmail(true);
+    try {
+      const updated = await verifyAndUpdateEmail({
+        newEmail: newEmailInput,
+        otp: emailOtpInput,
+      });
+      closeEmailEditor();
+      showToast(`Email verified & updated to ${updated.email}`, {
+        backgroundColor: AppColors.primaryDark,
+      });
+    } catch (err) {
+      setEmailVerifyError(
+        err instanceof Error ? err.message : 'Email verification failed.'
+      );
+    } finally {
+      setVerifyingEmail(false);
+    }
+  };
+
   const handleSave = async () => {
     if (saving) return;
-    const cleanMobile = extractPhone10(mobile);
+    const cleanMobile = currentPhone10;
     const parsedAge = Number.parseInt(age, 10);
 
     if (cleanMobile.length !== 10) {
-      setErrorText('Please enter a valid 10-digit mobile number.');
+      setErrorText('Please verify your 10-digit mobile number first using Edit & Verify above.');
       return;
     }
     if (!Number.isFinite(parsedAge) || parsedAge < 1 || parsedAge > 120) {
@@ -108,7 +265,7 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
         pincode: cleanPincode,
         city: user.city || selectedCity,
       });
-      showToast('Profile updated & synced successfully!', {
+      showToast('Profile details saved & synced!', {
         backgroundColor: AppColors.primaryDark,
       });
       onClose();
@@ -154,14 +311,243 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scrollContent}
         >
-          {isIncompleteProfile && (
+          {isIncompleteProfile ? (
             <View style={styles.noticeBanner}>
               <MaterialIcons name="info-outline" size={16} color={AppColors.primaryDark} />
               <Text style={styles.noticeText}>
-                Add your 10-digit mobile number, age, and gender for faster bookings and live alerts.
+                Verify your mobile number and complete your age & gender for faster bookings.
               </Text>
             </View>
-          )}
+          ) : null}
+
+          {/* Immutable Patient ID */}
+          <View style={styles.lockedIdCard}>
+            <View style={styles.lockedIdLeft}>
+              <MaterialIcons name="lock" size={16} color={AppColors.primaryDark} />
+              <View style={{ marginLeft: 8, flex: 1 }}>
+                <Text style={styles.lockedIdLabel}>Patient ID (Permanent)</Text>
+                <Text style={styles.lockedIdVal}>
+                  {lockedPatientId || 'Will be assigned upon Health Card registration'}
+                </Text>
+              </View>
+            </View>
+            <View style={styles.lockedTag}>
+              <Text style={styles.lockedTagText}>Fixed</Text>
+            </View>
+          </View>
+
+          {/* Mobile Number: Separate Edit & OTP Verify */}
+          <View style={styles.contactCard}>
+            <View style={styles.contactHeader}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.contactTitleRow}>
+                  <MaterialIcons name="phone-android" size={16} color={AppColors.primaryDark} />
+                  <Text style={styles.contactTitle}>Mobile Number *</Text>
+                  {currentPhone10.length === 10 ? (
+                    <View style={styles.verifiedBadge}>
+                      <Text style={styles.verifiedBadgeText}>Verified</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.contactValue}>
+                  {currentPhone10.length === 10 ? `+91 ${currentPhone10}` : 'Not added yet'}
+                </Text>
+              </View>
+              <TouchableOpacity
+                onPress={editingMobile ? closeMobileEditor : openMobileEditor}
+                style={styles.editVerifyBtn}
+              >
+                <Text style={styles.editVerifyBtnText}>
+                  {editingMobile
+                    ? 'Cancel'
+                    : currentPhone10.length === 10
+                    ? 'Edit & Verify'
+                    : 'Add & Verify'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {editingMobile ? (
+              <View style={styles.verifyBox}>
+                {currentEmail ? (
+                  <>
+                    <Text style={styles.otpHintText}>
+                      OTP will be sent to your email: {currentEmail}
+                    </Text>
+                    <TextInput
+                      value={newMobileInput}
+                      onChangeText={(txt) => {
+                        setNewMobileInput(txt.replace(/\D/g, '').slice(0, 10));
+                        if (mobileVerifyError) setMobileVerifyError('');
+                      }}
+                      placeholder="Enter new 10-digit mobile number"
+                      placeholderTextColor={AppColors.textLight}
+                      keyboardType="phone-pad"
+                      maxLength={10}
+                      style={styles.input}
+                    />
+
+                    <TouchableOpacity
+                      disabled={sendingMobileOtp}
+                      onPress={() => void handleSendMobileOtp()}
+                      style={[styles.otpActionBtn, sendingMobileOtp && styles.saveBtnDisabled]}
+                    >
+                      {sendingMobileOtp ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.otpActionBtnText}>
+                          {mobileOtpSent ? 'Resend OTP to Email' : 'Send OTP to Email'}
+                        </Text>
+                      )}
+                    </TouchableOpacity>
+
+                    {mobileOtpSent ? (
+                      <View style={styles.otpEntryWrap}>
+                        <TextInput
+                          value={mobileOtpInput}
+                          onChangeText={(txt) => {
+                            setMobileOtpInput(txt.replace(/\D/g, '').slice(0, 6));
+                            if (mobileVerifyError) setMobileVerifyError('');
+                          }}
+                          placeholder="Enter 6-digit Email OTP"
+                          placeholderTextColor={AppColors.textLight}
+                          keyboardType="number-pad"
+                          maxLength={6}
+                          style={styles.input}
+                        />
+                        <TouchableOpacity
+                          disabled={verifyingMobile}
+                          onPress={() => void handleVerifyMobile()}
+                          style={[styles.confirmVerifyBtn, verifyingMobile && styles.saveBtnDisabled]}
+                        >
+                          {verifyingMobile ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Text style={styles.otpActionBtnText}>
+                              Verify Email OTP & Update Mobile
+                            </Text>
+                          )}
+                        </TouchableOpacity>
+                      </View>
+                    ) : null}
+                  </>
+                ) : (
+                  <View style={styles.emailRequiredBox}>
+                    <Text style={styles.otpHintText}>
+                      Add & verify your Email Address below first — OTPs are delivered only via
+                      Email.
+                    </Text>
+                    <TouchableOpacity
+                      onPress={() => {
+                        closeMobileEditor();
+                        openEmailEditor();
+                      }}
+                      style={styles.otpActionBtn}
+                    >
+                      <Text style={styles.otpActionBtnText}>Add & Verify Email First</Text>
+                    </TouchableOpacity>
+                  </View>
+                )}
+
+                {mobileVerifyError ? (
+                  <Text style={styles.inlineError}>{mobileVerifyError}</Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
+
+          {/* Email Address: Separate Edit & Email OTP Verify */}
+          <View style={styles.contactCard}>
+            <View style={styles.contactHeader}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.contactTitleRow}>
+                  <MaterialIcons name="email" size={16} color={AppColors.primaryDark} />
+                  <Text style={styles.contactTitle}>Email Address</Text>
+                  {currentEmail ? (
+                    <View style={styles.verifiedBadge}>
+                      <Text style={styles.verifiedBadgeText}>Verified</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text style={styles.contactValue}>{currentEmail || 'Not added yet'}</Text>
+              </View>
+              <TouchableOpacity
+                onPress={editingEmail ? closeEmailEditor : openEmailEditor}
+                style={styles.editVerifyBtn}
+              >
+                <Text style={styles.editVerifyBtnText}>
+                  {editingEmail
+                    ? 'Cancel'
+                    : currentEmail
+                    ? 'Edit & Verify'
+                    : 'Add & Verify'}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {editingEmail ? (
+              <View style={styles.verifyBox}>
+                <TextInput
+                  value={newEmailInput}
+                  onChangeText={(txt) => {
+                    setNewEmailInput(txt);
+                    if (emailVerifyError) setEmailVerifyError('');
+                  }}
+                  placeholder="Enter new email address"
+                  placeholderTextColor={AppColors.textLight}
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  style={styles.input}
+                />
+
+                <TouchableOpacity
+                  disabled={sendingEmailOtp}
+                  onPress={() => void handleSendEmailOtp()}
+                  style={[styles.otpActionBtn, sendingEmailOtp && styles.saveBtnDisabled]}
+                >
+                  {sendingEmailOtp ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Text style={styles.otpActionBtnText}>
+                      {emailOtpSent ? 'Resend Email OTP' : 'Send Email Verification OTP'}
+                    </Text>
+                  )}
+                </TouchableOpacity>
+
+                {emailOtpSent ? (
+                  <View style={styles.otpEntryWrap}>
+                    <TextInput
+                      value={emailOtpInput}
+                      onChangeText={(txt) => {
+                        setEmailOtpInput(txt.replace(/\D/g, '').slice(0, 6));
+                        if (emailVerifyError) setEmailVerifyError('');
+                      }}
+                      placeholder="Enter email verification OTP"
+                      placeholderTextColor={AppColors.textLight}
+                      keyboardType="number-pad"
+                      maxLength={6}
+                      style={styles.input}
+                    />
+                    <TouchableOpacity
+                      disabled={verifyingEmail}
+                      onPress={() => void handleVerifyEmail()}
+                      style={[styles.confirmVerifyBtn, verifyingEmail && styles.saveBtnDisabled]}
+                    >
+                      {verifyingEmail ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text style={styles.otpActionBtnText}>Verify & Update Email</Text>
+                      )}
+                    </TouchableOpacity>
+                  </View>
+                ) : null}
+
+                {emailVerifyError ? (
+                  <Text style={styles.inlineError}>{emailVerifyError}</Text>
+                ) : null}
+              </View>
+            ) : null}
+          </View>
 
           <Text style={styles.label}>Full Name</Text>
           <TextInput
@@ -172,28 +558,13 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
             style={styles.input}
           />
 
-          <Text style={styles.label}>10-Digit Mobile Number *</Text>
-          <TextInput
-            value={mobile}
-            onChangeText={(txt) => {
-              const cleaned = txt.replace(/\D/g, '').slice(0, 10);
-              setMobile(cleaned);
-              if (sameAsMobile) setWhatsappNumber(cleaned);
-            }}
-            placeholder="10-digit mobile number"
-            placeholderTextColor={AppColors.textLight}
-            keyboardType="phone-pad"
-            maxLength={10}
-            style={styles.input}
-          />
-
           <View style={styles.whatsappHeader}>
             <Text style={styles.label}>WhatsApp Number</Text>
             <TouchableOpacity
               onPress={() => {
                 const next = !sameAsMobile;
                 setSameAsMobile(next);
-                if (next) setWhatsappNumber(extractPhone10(mobile));
+                if (next) setWhatsappNumber(currentPhone10);
               }}
               style={styles.sameToggle}
             >
@@ -206,7 +577,7 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
             </TouchableOpacity>
           </View>
           <TextInput
-            value={sameAsMobile ? mobile : whatsappNumber}
+            value={sameAsMobile ? currentPhone10 : whatsappNumber}
             editable={!sameAsMobile}
             onChangeText={(txt) => setWhatsappNumber(txt.replace(/\D/g, '').slice(0, 10))}
             placeholder="10-digit WhatsApp number"
@@ -291,7 +662,7 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
           <TouchableOpacity
             activeOpacity={0.85}
             disabled={saving}
-            onPress={handleSave}
+            onPress={() => void handleSave()}
             style={[styles.saveBtn, saving && styles.saveBtnDisabled]}
           >
             {saving ? (
@@ -299,7 +670,7 @@ const EditProfileSheet: React.FC<EditProfileSheetProps> = ({
             ) : (
               <>
                 <MaterialIcons name="save" size={18} color="#FFFFFF" />
-                <Text style={styles.saveBtnText}>Save Profile</Text>
+                <Text style={styles.saveBtnText}>Save Profile Details</Text>
               </>
             )}
           </TouchableOpacity>
@@ -319,7 +690,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sheet: {
-    maxHeight: '90%',
+    maxHeight: '92%',
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
@@ -371,7 +742,7 @@ const styles = StyleSheet.create({
     borderColor: AppColors.mintStroke,
     borderRadius: 12,
     padding: 10,
-    marginBottom: 8,
+    marginBottom: 10,
   },
   noticeText: {
     flex: 1,
@@ -380,6 +751,141 @@ const styles = StyleSheet.create({
     color: AppColors.primaryDark,
     marginLeft: 8,
     lineHeight: 17,
+  },
+  lockedIdCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: AppColors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 10,
+  },
+  lockedIdLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    marginRight: 8,
+  },
+  lockedIdLabel: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 11,
+    color: AppColors.textMedium,
+  },
+  lockedIdVal: {
+    fontFamily: FontFamily.bold,
+    fontSize: 13,
+    color: AppColors.textDark,
+    marginTop: 1,
+  },
+  lockedTag: {
+    backgroundColor: '#E2E8F0',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  lockedTagText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10.5,
+    color: AppColors.textMedium,
+  },
+  contactCard: {
+    backgroundColor: AppColors.mintBackground,
+    borderWidth: 1,
+    borderColor: AppColors.mintBorder,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 10,
+  },
+  contactHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  contactTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  contactTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12,
+    color: AppColors.textDark,
+  },
+  verifiedBadge: {
+    backgroundColor: '#DCFCE7',
+    borderRadius: 8,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+  },
+  verifiedBadgeText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 10,
+    color: AppColors.primaryDark,
+  },
+  contactValue: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 13,
+    color: AppColors.primaryDark,
+    marginTop: 3,
+  },
+  editVerifyBtn: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: AppColors.primaryEmerald,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  editVerifyBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 11.5,
+    color: AppColors.primaryDark,
+  },
+  verifyBox: {
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: AppColors.mintBorder,
+    gap: 8,
+  },
+  otpActionBtn: {
+    backgroundColor: AppColors.primaryDark,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+  },
+  confirmVerifyBtn: {
+    backgroundColor: AppColors.primaryEmerald,
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 8,
+  },
+  otpActionBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: '#FFFFFF',
+  },
+  otpEntryWrap: {
+    marginTop: 2,
+  },
+  inlineError: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 11.5,
+    color: AppColors.error,
+  },
+  otpHintText: {
+    fontFamily: FontFamily.medium,
+    fontSize: 11.5,
+    color: AppColors.textMedium,
+  },
+  emailRequiredBox: {
+    gap: 8,
   },
   label: {
     fontFamily: FontFamily.semiBold,
