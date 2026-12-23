@@ -33,23 +33,6 @@ interface PopularServiceCard {
   image: ReturnType<typeof resolveBackendImage>;
 }
 
-function getEstimatedTime(item: BackendPopularService): string | undefined {
-  const explicitTime = [
-    item.responseTime,
-    item.estimatedResponseTime,
-    item.estimatedTime,
-    item.visitTime,
-    item.duration,
-  ].find((value) => typeof value === 'string' && value.trim().length > 0);
-  if (explicitTime) return explicitTime.trim();
-
-  const timeFeature = item.features?.find((feature) =>
-    /\b(\d+\s*(?:-|–|to)\s*\d+\s*(?:min(?:ute)?s?|hr?s?|hours?)|\d+\s*(?:min(?:ute)?s?|hr?s?|hours?)|same day|24\s*[x/]\s*7)\b/i.test(
-      feature
-    )
-  );
-  return timeFeature?.trim();
-}
 
 function iconForService(item: BackendPopularService): string {
   const label = `${item.serviceType || ''} ${item.serviceCategory || ''} ${
@@ -103,7 +86,7 @@ function toServiceModel(item: BackendPopularService, servicesCatalog: ServiceMod
       servicePackage.id === item.id ||
       servicePackage.title.trim().toLowerCase() === normalizedName
   );
-  const duration = getEstimatedTime(item) || matchedPackage?.duration || '';
+  const duration = matchedPackage?.duration || '24 Hours';
   const packageDetails = toServicePackage(item, name, duration, matchedPackage);
   const image =
     matchedService?.image ||
@@ -165,7 +148,7 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
   const isInteractingRef = useRef(false);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isInteracting, setIsInteracting] = useState(false);
-  const cardWidth = Math.min(248, Math.max(184, Math.round((width - 32) * 0.59)));
+  const cardWidth = Math.min(284, Math.max(244, Math.round((width - 32) * 0.72)));
   const itemStep = cardWidth + 12;
 
   const cards = useMemo<PopularServiceCard[]>(
@@ -175,7 +158,7 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
         return {
           id: item.id,
           name: item.serviceName?.trim() || item.title.trim(),
-          timeLabel: getEstimatedTime(item) || 'Time confirmed during booking',
+          timeLabel: '24 Hours',
           service,
           image: service.image,
         };
@@ -199,7 +182,7 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
         popularCards.push({
           id: healthCardService.id,
           name: healthCardService.name,
-          timeLabel: 'Instant',
+          timeLabel: '24 Hours',
           service: healthCardService,
           image: healthCardService.image,
         });
@@ -325,17 +308,17 @@ export const HomePopularServicesSection: React.FC<HomePopularServicesSectionProp
                   <Image source={card.image} style={styles.image} resizeMode="cover" />
                 </View>
                 <View style={styles.cardDetails}>
-                  <Text style={styles.serviceName} numberOfLines={2}>
+                  <Text style={styles.serviceName}>
                     {card.name}
                   </Text>
                   <View style={styles.timeRow}>
-                    <MaterialIcons name="schedule" size={14} color={AppColors.primaryEmerald} />
-                    <Text style={styles.timeLabel} numberOfLines={1}>
+                    <MaterialIcons name="schedule" size={13} color={AppColors.primaryEmerald} />
+                    <Text style={styles.timeLabel}>
                       {card.timeLabel}
                     </Text>
                   </View>
                 </View>
-                <MaterialIcons name="chevron-right" size={21} color={AppColors.textSlate} />
+                <MaterialIcons name="chevron-right" size={18} color={AppColors.textSlate} />
               </TouchableOpacity>
             ))}
           </ScrollView>
@@ -395,10 +378,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 5,
     gap: 12,
+    alignItems: 'stretch',
   },
   card: {
-    minHeight: 106,
-    padding: 9,
+    minHeight: 96,
+    padding: 8,
     borderRadius: 14,
     backgroundColor: AppColors.surface,
     flexDirection: 'row',
@@ -406,8 +390,8 @@ const styles = StyleSheet.create({
     ...createShadow('#004D25', 0.07, 8, 3, 2),
   },
   imageWrap: {
-    width: 70,
-    height: 78,
+    width: 64,
+    height: 74,
     overflow: 'hidden',
     borderRadius: 10,
     backgroundColor: AppColors.mintBackground,
@@ -418,26 +402,27 @@ const styles = StyleSheet.create({
   },
   cardDetails: {
     flex: 1,
-    marginLeft: 10,
+    marginLeft: 9,
     marginRight: 4,
     justifyContent: 'center',
   },
   serviceName: {
     color: AppColors.textDark,
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 12.5,
+    lineHeight: 16,
     fontFamily: FontFamily.semiBold,
   },
   timeRow: {
-    marginTop: 8,
+    marginTop: 6,
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: 4,
   },
   timeLabel: {
     flex: 1,
     color: AppColors.textMedium,
-    fontSize: 10,
+    fontSize: 10.5,
+    lineHeight: 14,
     fontFamily: FontFamily.medium,
   },
   dotsRow: {

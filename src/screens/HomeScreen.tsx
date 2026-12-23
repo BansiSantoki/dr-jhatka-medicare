@@ -40,6 +40,7 @@ import { getGalleryThumbnailUrl } from './GalleryScreen';
 import {
   BackendCenterItem,
   BackendPopularService,
+  BackendServicePackage,
   catalogApi,
   getCenterImageSource,
 } from '../services/catalogApi';
@@ -48,12 +49,14 @@ import { AppIcon } from '../components/AppIcon';
 import { CampRegistrationModal } from '../components/CampRegistrationModal';
 import { CenterDetailModal } from '../components/CenterDetailModal';
 import { NotificationsModal } from '../components/NotificationsModal';
+import { HomeLabSliderSection } from '../components/HomeLabSliderSection';
 import { HomePopularServicesSection } from '../components/HomePopularServicesSection';
+import { getServiceDuration } from '../components/ServiceCard';
 import { PatientReviewsCarousel } from '../components/PatientReviewsCarousel';
 import { SmartSearchResults } from '../components/SmartSearchResults';
 
 const BANNER_ASPECT_RATIO = 1600 / 664;
-const SUPPORT_BANNER_ASPECT_RATIO = 556 / 123;
+const SUPPORT_BANNER_ASPECT_RATIO = 1024 / 441;
 const GOOGLE_BUSINESS_PROFILE_URL = 'https://share.google/9FD3nReVcI7s8BEf2';
 
 const HomeAutoBannerSlider: React.FC = () => {
@@ -67,10 +70,6 @@ const HomeAutoBannerSlider: React.FC = () => {
   const scrollOffsetRef = useRef(0);
   const interactionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const banners = [
-    {
-      image: AppAssets.serviceHealthCard,
-      onPress: () => navigation.navigate('HealthCard'),
-    },
     { image: AppAssets.homeCarouselPhysio, onPress: () => navigation.navigate('PhysiotherapyService') },
     {
       image: AppAssets.homeCarouselAmbulance,
@@ -239,6 +238,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
   const [registeredCampIds, setRegisteredCampIds] = useState<string[]>([]);
   const [selectedCamp, setSelectedCamp] = useState<BackendCampItem | null>(null);
   const [popularServices, setPopularServices] = useState<BackendPopularService[]>([]);
+  const [servicePackages, setServicePackages] = useState<BackendServicePackage[]>([]);
   const [centers, setCenters] = useState<BackendCenterItem[]>([]);
   const [selectedCenter, setSelectedCenter] = useState<BackendCenterItem | null>(null);
   const [galleryItems, setGalleryItems] = useState<BackendGalleryItem[]>([]);
@@ -284,6 +284,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
           .getCenters()
           .then((list) => {
             setCenters(list);
+          })
+          .catch(() => {}),
+        catalogApi
+          .getServicePackages()
+          .then((pkgs) => {
+            setServicePackages(pkgs);
           })
           .catch(() => {}),
         catalogApi
@@ -641,7 +647,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                     <Image source={service.image} style={styles.searchResultImg} resizeMode="cover" />
                     <View style={{ flex: 1, marginHorizontal: 12 }}>
                       <Text style={styles.searchResultName}>{service.name}</Text>
-                      <Text style={styles.searchResultDur}>⚡ {service.duration ?? '60 mins'}</Text>
+                      <Text style={styles.searchResultDur}>⚡ {getServiceDuration(service)}</Text>
                     </View>
                     <MaterialIcons name="arrow-forward" size={20} color={AppColors.primaryEmerald} />
                   </TouchableOpacity>
@@ -654,44 +660,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
             {/* 2. HERO AUTO-ROTATING BANNER SLIDER */}
             <HomeAutoBannerSlider />
 
-            {/* Priority actions */}
-            <View style={styles.priorityActionsRow}>
-              <TouchableOpacity
-                activeOpacity={0.88}
-                onPress={() => navigation.navigate('HealthCard')}
-                style={[styles.priorityActionCard, styles.priorityHealthCard]}
-                accessibilityRole="button"
-                accessibilityLabel="Create your free health card"
-              >
-                <View style={styles.priorityIconWrap}>
-                  <MaterialIcons name="badge" size={22} color="#FFFFFF" />
-                </View>
-                <View style={styles.priorityTextWrap}>
-                  <Text style={styles.priorityTitle}>Free Health Card</Text>
-                  <Text style={styles.prioritySubtitle}>Get lifetime digital card</Text>
-                </View>
-                <MaterialIcons name="arrow-forward" size={18} color="#FFFFFF" />
-              </TouchableOpacity>
-
-              <TouchableOpacity
-                activeOpacity={0.88}
-                onPress={() => navigation.navigate('HealthCamps')}
-                style={[styles.priorityActionCard, styles.priorityCampCard]}
-                accessibilityRole="button"
-                accessibilityLabel="View upcoming health camps"
-              >
-                <View style={[styles.priorityIconWrap, styles.priorityCampIconWrap]}>
-                  <MaterialIcons name="event-available" size={22} color={AppColors.primaryEmerald} />
-                </View>
-                <View style={styles.priorityTextWrap}>
-                  <Text style={[styles.priorityTitle, styles.priorityCampTitle]}>Health Camps</Text>
-                  <Text style={[styles.prioritySubtitle, styles.priorityCampSubtitle]}>
-                    Free check-ups near you
-                  </Text>
-                </View>
-                <MaterialIcons name="arrow-forward" size={18} color={AppColors.primaryEmerald} />
-              </TouchableOpacity>
-            </View>
 
             {/* 3. POPULAR HEALTH PROBLEMS */}
             <View style={styles.sectionHeader}>
@@ -759,23 +727,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
               </View>
 
               {upcomingCamps.length === 0 ? (
-                <TouchableOpacity
-                  activeOpacity={0.88}
-                  onPress={() => navigation.navigate('HealthCamps')}
-                  style={styles.emptyCampBanner}
-                >
-                  <MaterialIcons name="event-available" size={24} color={AppColors.primaryEmerald} />
-                  <View style={{ flex: 1, marginHorizontal: 10 }}>
-                    <Text style={styles.emptyCampTitle}>Free Health Check-up Camps</Text>
-                    <Text style={styles.emptyCampSub}>Tap to view all camps & pre-register free</Text>
-                  </View>
-                  <MaterialIcons name="arrow-forward" size={18} color={AppColors.primaryEmerald} />
-                </TouchableOpacity>
+                <>
+                  <TouchableOpacity
+                    activeOpacity={0.88}
+                    onPress={() => navigation.navigate('HealthCamps')}
+                    style={styles.emptyCampBanner}
+                  >
+                    <MaterialIcons name="event-available" size={22} color={AppColors.primaryEmerald} />
+                    <View style={{ flex: 1, marginHorizontal: 10 }}>
+                      <Text style={styles.emptyCampTitle}>Free Health Check-up Camps</Text>
+                      <Text style={styles.emptyCampSub}>Tap to view all camps & pre-register free</Text>
+                    </View>
+                    <MaterialIcons name="arrow-forward" size={18} color={AppColors.primaryEmerald} />
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    activeOpacity={0.88}
+                    onPress={() => navigation.navigate('HealthCard')}
+                    style={styles.emptyCampBanner}
+                    accessibilityRole="button"
+                    accessibilityLabel="Free Health Card, get your free digital health card"
+                  >
+                    <MaterialIcons name="badge" size={22} color={AppColors.primaryEmerald} />
+                    <View style={{ flex: 1, marginHorizontal: 10 }}>
+                      <Text style={styles.emptyCampTitle}>Free Health Card</Text>
+                      <Text style={styles.emptyCampSub}>Get your lifetime digital health card free</Text>
+                    </View>
+                    <MaterialIcons name="arrow-forward" size={18} color={AppColors.primaryEmerald} />
+                  </TouchableOpacity>
+                </>
               ) : (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.horizPad}
+                  contentContainerStyle={[styles.horizPad, styles.campCarouselContent]}
                 >
                   {upcomingCamps.map((camp) => {
                     const isRegistered = registeredCampIds.includes(camp.campId);
@@ -796,30 +780,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                           />
                         ) : (
                           <View style={[styles.campImage, styles.campImagePlaceholder]}>
-                            <MaterialIcons name="event" size={30} color={AppColors.primaryEmerald} />
+                            <MaterialIcons name="event" size={24} color={AppColors.primaryEmerald} />
                           </View>
                         )}
                         <View style={styles.campBody}>
-                          <Text style={styles.campTitle} numberOfLines={2}>
-                            {camp.name}
-                          </Text>
-                          <View style={styles.campMetaRow}>
-                            <MaterialIcons name="calendar-today" size={13} color={AppColors.primaryEmerald} />
-                            <Text style={styles.campMetaText} numberOfLines={1}>
-                              {camp.date}{camp.time ? ` · ${camp.time}` : ''}
+                          <View>
+                            <Text style={styles.campTitle} numberOfLines={2}>
+                              {camp.name}
                             </Text>
+                            <View style={styles.campMetaRow}>
+                              <MaterialIcons name="calendar-today" size={11} color={AppColors.primaryEmerald} />
+                              <Text style={styles.campMetaText} numberOfLines={1}>
+                                {camp.date}{camp.time ? ` · ${camp.time}` : ''}
+                              </Text>
+                            </View>
+                            <View style={styles.campMetaRow}>
+                              <MaterialIcons name="location-on" size={12} color={AppColors.primaryEmerald} />
+                              <Text style={styles.campMetaText} numberOfLines={1}>
+                                {camp.location}
+                              </Text>
+                            </View>
+                            {!!camp.description && (
+                              <Text style={styles.campDescription} numberOfLines={1}>
+                                {camp.description}
+                              </Text>
+                            )}
                           </View>
-                          <View style={styles.campMetaRow}>
-                            <MaterialIcons name="location-on" size={14} color={AppColors.primaryEmerald} />
-                            <Text style={styles.campMetaText} numberOfLines={1}>
-                              {camp.location}
-                            </Text>
-                          </View>
-                          {!!camp.description && (
-                            <Text style={styles.campDescription} numberOfLines={2}>
-                              {camp.description}
-                            </Text>
-                          )}
                           <View style={styles.campFooterRow}>
                             <Text style={styles.campCountText} numberOfLines={1}>
                               {(camp.totalRegistered ?? 0) > 0
@@ -834,7 +820,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                             >
                               <MaterialIcons
                                 name={isRegistered ? 'check-circle' : 'how-to-reg'}
-                                size={13}
+                                size={11}
                                 color={isRegistered ? AppColors.primaryDark : '#FFFFFF'}
                               />
                               <Text
@@ -851,9 +837,65 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({ onOpenMenu }) => {
                       </TouchableOpacity>
                     );
                   })}
+                  <TouchableOpacity
+                    activeOpacity={0.9}
+                    onPress={() => navigation.navigate('HealthCard')}
+                    style={styles.campCard}
+                    accessibilityRole="button"
+                    accessibilityLabel="Free Health Card, Get Card"
+                  >
+                    <Image
+                      source={AppAssets.serviceHealthCard}
+                      style={styles.campImage}
+                      resizeMode="cover"
+                    />
+                    <View style={styles.campBody}>
+                      <View>
+                        <Text style={styles.campTitle} numberOfLines={2}>
+                          Free Health Card
+                        </Text>
+                        <View style={styles.campMetaRow}>
+                          <MaterialIcons name="badge" size={11} color={AppColors.primaryEmerald} />
+                          <Text style={styles.campMetaText} numberOfLines={1}>
+                            Lifetime Digital Health ID
+                          </Text>
+                        </View>
+                        <View style={styles.campMetaRow}>
+                          <MaterialIcons name="verified-user" size={12} color={AppColors.primaryEmerald} />
+                          <Text style={styles.campMetaText} numberOfLines={1}>
+                            Priority care & family benefits
+                          </Text>
+                        </View>
+                        <Text style={styles.campDescription} numberOfLines={1}>
+                          Instant digital QR health card at ₹0
+                        </Text>
+                      </View>
+                      <View style={styles.campFooterRow}>
+                        <Text style={styles.campCountText} numberOfLines={1}>
+                          100% Free
+                        </Text>
+                        <View style={styles.campActionPill}>
+                          <MaterialIcons name="badge" size={11} color="#FFFFFF" />
+                          <Text style={styles.campActionText}>Get Card</Text>
+                        </View>
+                      </View>
+                    </View>
+                  </TouchableOpacity>
                 </ScrollView>
               )}
             </View>
+
+            {/* 5. SPECIAL LAB TESTS SLIDER (ADMIN CONNECTED) */}
+            <HomeLabSliderSection
+              servicePackages={servicePackages}
+              popularServices={popularServices}
+              servicesCatalog={servicesCatalog}
+              onSelectLabService={openService}
+              onViewAllLabs={() => {
+                setSelectedServicesCategory('Lab Tests');
+                setTabIndex(1);
+              }}
+            />
 
             {/* 6. PATIENT REVIEWS */}
             <PatientReviewsCarousel
@@ -1671,63 +1713,6 @@ const styles = StyleSheet.create({
     width: 6,
     backgroundColor: '#CBD5E1',
   },
-  priorityActionsRow: {
-    flexDirection: 'row',
-    gap: 10,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-  },
-  priorityActionCard: {
-    flex: 1,
-    minHeight: 72,
-    borderRadius: 16,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    ...createShadow('#0F172A', 0.07, 7, 3, 2),
-  },
-  priorityHealthCard: {
-    backgroundColor: AppColors.primaryEmerald,
-  },
-  priorityCampCard: {
-    backgroundColor: '#FFFFFF',
-    borderWidth: 1,
-    borderColor: '#CBEAD8',
-  },
-  priorityIconWrap: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  priorityCampIconWrap: {
-    backgroundColor: '#E8F6EF',
-  },
-  priorityTextWrap: {
-    flex: 1,
-    marginHorizontal: 7,
-  },
-  priorityTitle: {
-    fontFamily: FontFamily.extraBold,
-    fontSize: 12,
-    lineHeight: 16,
-    color: '#FFFFFF',
-  },
-  priorityCampTitle: {
-    color: AppColors.textDark,
-  },
-  prioritySubtitle: {
-    marginTop: 2,
-    fontFamily: FontFamily.medium,
-    fontSize: 9,
-    lineHeight: 12,
-    color: 'rgba(255,255,255,0.88)',
-  },
-  priorityCampSubtitle: {
-    color: AppColors.textSlate,
-  },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1821,11 +1806,14 @@ const styles = StyleSheet.create({
     color: AppColors.textSlate,
     marginTop: 4,
   },
+  campCarouselContent: {
+    alignItems: 'stretch',
+  },
   campCard: {
-    width: 270,
-    marginRight: 12,
+    width: 215,
+    marginRight: 10,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: AppColors.mintStroke,
     overflow: 'hidden',
@@ -1833,7 +1821,7 @@ const styles = StyleSheet.create({
   },
   campImage: {
     width: '100%',
-    height: 112,
+    height: 76,
     backgroundColor: AppColors.mintBackground,
   },
   campImagePlaceholder: {
@@ -1841,58 +1829,60 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   campBody: {
-    paddingHorizontal: 11,
-    paddingVertical: 9,
+    flex: 1,
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   campTitle: {
     fontFamily: FontFamily.bold,
-    fontSize: 13,
-    lineHeight: 17,
+    fontSize: 12,
+    lineHeight: 16,
     color: AppColors.textDark,
-    marginBottom: 5,
+    marginBottom: 3,
   },
   campMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginTop: 3,
+    marginTop: 2,
   },
   campMetaText: {
     flex: 1,
     fontFamily: FontFamily.medium,
-    fontSize: 10,
+    fontSize: 9.5,
     color: AppColors.textMedium,
     marginLeft: 4,
   },
   campDescription: {
     fontFamily: FontFamily.regular,
-    fontSize: 10,
-    lineHeight: 14,
+    fontSize: 9.5,
+    lineHeight: 13,
     color: AppColors.textSlate,
-    marginTop: 5,
+    marginTop: 3,
   },
   campFooterRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginTop: 9,
-    paddingTop: 8,
+    marginTop: 7,
+    paddingTop: 6,
     borderTopWidth: 1,
     borderTopColor: '#F1F5F9',
   },
   campCountText: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 10.5,
+    fontSize: 9.5,
     color: AppColors.textMedium,
     flexShrink: 1,
-    marginRight: 8,
+    marginRight: 6,
   },
   campActionPill: {
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: AppColors.primaryEmerald,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    borderRadius: 10,
+    paddingHorizontal: 8,
+    paddingVertical: 4.5,
   },
   campActionPillRegistered: {
     backgroundColor: AppColors.mintIconBg,
@@ -1901,9 +1891,9 @@ const styles = StyleSheet.create({
   },
   campActionText: {
     fontFamily: FontFamily.bold,
-    fontSize: 11,
+    fontSize: 10,
     color: '#FFFFFF',
-    marginLeft: 4,
+    marginLeft: 3,
   },
   campActionTextRegistered: {
     color: AppColors.primaryDark,

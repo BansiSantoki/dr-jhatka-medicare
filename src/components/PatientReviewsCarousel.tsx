@@ -47,9 +47,10 @@ export const PatientReviewsCarousel: React.FC<PatientReviewsCarouselProps> = ({
   const { width } = useWindowDimensions();
   const isTablet = width >= 600;
   const cardWidth = isTablet
-    ? Math.floor((width - 44) / 2)
-    : Math.min(Math.max(260, width - 64), 344);
-  const cardStep = cardWidth + 12;
+    ? Math.min(Math.floor((width - 56) / 2), 280)
+    : Math.min(Math.max(220, Math.round(width * 0.68)), 268);
+  const cardStep = cardWidth + 10;
+  const sideInset = Math.max(16, Math.round((width - cardWidth) / 2));
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [isInteracting, setIsInteracting] = useState(false);
@@ -114,9 +115,13 @@ export const PatientReviewsCarousel: React.FC<PatientReviewsCarouselProps> = ({
         ref={scrollRef}
         horizontal
         snapToInterval={cardStep}
+        snapToAlignment="start"
         decelerationRate="fast"
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.carouselContent}
+        contentContainerStyle={[
+          styles.carouselContent,
+          { paddingLeft: sideInset, paddingRight: Math.max(6, sideInset - 10) },
+        ]}
         onScrollBeginDrag={() => setIsInteracting(true)}
         onScrollEndDrag={(event) => {
           updateActiveIndex(event.nativeEvent.contentOffset.x);
@@ -134,10 +139,10 @@ export const PatientReviewsCarousel: React.FC<PatientReviewsCarouselProps> = ({
             <View key={item.id} style={[styles.reviewCard, { width: cardWidth }]}>
               <View style={styles.cardTop}>
                 <View style={styles.cardHeader}>
-                  <MaterialIcons name="format-quote" size={24} color={AppColors.primaryEmerald} />
+                  <MaterialIcons name="format-quote" size={18} color={AppColors.primaryEmerald} />
                 </View>
 
-                <Text style={styles.reviewText} numberOfLines={4}>
+                <Text style={styles.reviewText} numberOfLines={3}>
                   {item.review}
                 </Text>
               </View>
@@ -203,9 +208,6 @@ export const PatientReviewsCarousel: React.FC<PatientReviewsCarouselProps> = ({
             </TouchableOpacity>
           ))}
         </View>
-        <Text style={styles.pageCount}>
-          {activeIndex + 1} / {reviews.length}
-        </Text>
       </View>
     </View>
   );
@@ -256,14 +258,13 @@ const styles = StyleSheet.create({
     color: AppColors.primaryDark,
   },
   carouselContent: {
-    paddingHorizontal: 16,
     paddingVertical: 4,
     alignItems: 'stretch',
   },
   reviewCard: {
-    marginRight: 12,
-    padding: 16,
-    borderRadius: 16,
+    marginRight: 10,
+    padding: 12,
+    borderRadius: 14,
     borderWidth: 1,
     borderColor: AppColors.mintBorder,
     backgroundColor: '#FFFFFF',
@@ -277,7 +278,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    minHeight: 26,
+    minHeight: 20,
   },
   verifiedBadge: {
     flexDirection: 'row',
@@ -291,19 +292,19 @@ const styles = StyleSheet.create({
     color: AppColors.primaryDark,
   },
   reviewText: {
-    marginTop: 10,
-    minHeight: 62,
+    marginTop: 6,
+    minHeight: 51,
     fontFamily: FontFamily.medium,
-    fontSize: 13.5,
-    lineHeight: 20,
+    fontSize: 12,
+    lineHeight: 17,
     color: AppColors.textDark,
   },
   cardFooter: {
-    marginTop: 8,
+    marginTop: 6,
   },
   divider: {
     height: 1,
-    marginBottom: 12,
+    marginBottom: 8,
     backgroundColor: AppColors.divider,
   },
   reviewerRow: {
@@ -311,9 +312,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   initialsCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: AppColors.mintBackground,
@@ -322,12 +323,12 @@ const styles = StyleSheet.create({
   },
   initialsText: {
     fontFamily: FontFamily.bold,
-    fontSize: 12,
+    fontSize: 11,
     color: AppColors.primaryDark,
   },
   reviewerInfo: {
     flex: 1,
-    marginLeft: 10,
+    marginLeft: 8,
   },
   reviewerNameRow: {
     flexDirection: 'row',
@@ -336,28 +337,28 @@ const styles = StyleSheet.create({
   reviewerName: {
     flexShrink: 1,
     fontFamily: FontFamily.bold,
-    fontSize: 12.5,
+    fontSize: 12,
     color: AppColors.textDark,
   },
   location: {
-    marginTop: 2,
+    marginTop: 1,
     fontFamily: FontFamily.regular,
-    fontSize: 10.5,
+    fontSize: 10,
     color: AppColors.textSlate,
   },
   serviceBadge: {
     alignSelf: 'flex-start',
-    marginTop: 11,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 10,
+    marginTop: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
     backgroundColor: AppColors.mintSoft,
     borderWidth: 1,
     borderColor: AppColors.mintBorder,
   },
   serviceText: {
     fontFamily: FontFamily.semiBold,
-    fontSize: 10.5,
+    fontSize: 10,
     color: AppColors.primaryDark,
   },
   pagination: {
@@ -365,7 +366,8 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    justifyContent: 'center',
+    gap: 10,
   },
   dots: {
     flexDirection: 'row',
@@ -383,10 +385,5 @@ const styles = StyleSheet.create({
   inactiveDot: {
     width: 5,
     backgroundColor: AppColors.mintBorder,
-  },
-  pageCount: {
-    fontFamily: FontFamily.medium,
-    fontSize: 10.5,
-    color: AppColors.textSlate,
   },
 });

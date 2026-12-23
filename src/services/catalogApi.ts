@@ -661,7 +661,8 @@ export const catalogApi = {
     const dynamicHomeCareServices: ServiceModel[] = hcServices.map((hc) => {
       const price = Number(hc.effectivePrice ?? hc.price ?? 699);
       const originalPrice = hc.price > price ? hc.price : Math.round(price * 1.25);
-      const category = hc.category === 'nursing-care' ? 'Nursing Care' : 'Home Care';
+      const mappedCategory = mapCategoryLabel(hc.category);
+      const category = mappedCategory !== 'Healthcare' ? mappedCategory : 'Home Care';
       const meta = fallbackImageForCategory(`${category} ${hc.name}`);
       const discountBadge =
         hc.hasOffer && hc.discountValue && hc.discountValue > 0
@@ -686,7 +687,7 @@ export const catalogApi = {
         image: resolveBackendImage(hc.mainImage, undefined, meta.image),
         imageKey: meta.imageKey,
         iconName: meta.iconName,
-        duration: hc.duration || '45 mins',
+        duration: hc.duration || '24 Hours',
         isPopular: Boolean(hc.isPopular),
         isRecommended: true,
         benefits:

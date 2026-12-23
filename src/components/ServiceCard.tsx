@@ -23,18 +23,7 @@ export function getServiceDuration(service: ServiceModel): string {
   const name = service.name.toLowerCase();
   const cat = service.category.toLowerCase();
   if (name.includes('card') || cat.includes('health card')) return 'Available';
-  if (service.duration && service.duration.trim().length > 0) {
-    return service.duration.replace(/^24x7$/i, '24/7');
-  }
-  if (name.includes('ambulance') || cat.includes('ambulance')) return '24/7';
-  if (name.includes('physio') || cat.includes('physio')) return '60 mins';
-  if (name.includes('doctor') || cat.includes('doctor')) return '60 mins';
-  if (name.includes('icu') || cat.includes('icu')) return '60 mins';
-  if (name.includes('nursing') || cat.includes('nursing')) return '45 mins';
-  if (name.includes('first aid')) return '30 mins';
-  if (name.includes('diag') || name.includes('lab')) return '60 mins';
-  if (name.includes('home care')) return '24x7 Care';
-  return '45 mins';
+  return '24 Hours';
 }
 
 function getIconKey(service: ServiceModel): string {

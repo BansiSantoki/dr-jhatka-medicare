@@ -22,6 +22,7 @@ import { FontFamily } from '../constants/typography';
 import { useApp } from '../context/AppContext';
 import { useRecaptcha } from '../context/RecaptchaContext';
 import { useProfilePhoneField } from '../hooks/useProfilePhoneField';
+import { ClockTimePickerModal } from '../components/ClockTimePickerModal';
 import { useRazorpayCheckout } from '../hooks/useRazorpayCheckout';
 import { RootStackParamList } from '../navigation/types';
 import { bookingsApi } from '../services/bookingsApi';
@@ -104,12 +105,6 @@ const CONSULTATION_OPTIONS: ConsultationOptionItem[] = [
 ];
 
 const DATE_OPTIONS = ['Today', 'Tomorrow', 'Day After Tomorrow'];
-const TIME_SLOTS = [
-  'Morning (09:00 AM - 12:00 PM)',
-  'Afternoon (01:00 PM - 04:00 PM)',
-  'Evening (05:00 PM - 08:00 PM)',
-  'Night / Immediate Urgent',
-];
 
 export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route }) => {
   const { width: windowWidth } = useWindowDimensions();
@@ -137,7 +132,9 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
   const [payOnline, setPayOnline] = useState(false);
   const [selectedOptionIdx, setSelectedOptionIdx] = useState(initIdx);
   const [selectedDate, setSelectedDate] = useState('Today');
-  const [selectedTimeSlot, setSelectedTimeSlot] = useState(TIME_SLOTS[0]);
+  const [manualTimeInput, setManualTimeInput] = useState('10:00 AM');
+  const [selectedTimeSlot, setSelectedTimeSlot] = useState('10:00 AM');
+  const [clockModalVisible, setClockModalVisible] = useState(false);
   const [gender, setGender] = useState(user.gender || healthCard.gender || 'Male');
   const [name, setName] = useState(
     user.name && user.name !== 'Patient' ? user.name : healthCard.name || 'Patient'
@@ -193,17 +190,22 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
   const onBookDoctorVisit = async () => {
     if (isSubmitting) return;
     const cleanPhone = phone.replace(/\D/g, '');
+    const preferredTime = (manualTimeInput.trim() || selectedTimeSlot).trim();
     if (
       !name.trim() ||
       !age.trim() ||
       cleanPhone.length < 10 ||
       !symptoms.trim() ||
       !address.trim() ||
-      !landmark.trim()
+      !landmark.trim() ||
+      !preferredTime
     ) {
-      showToast('Please enter valid patient details, address and a 10-digit phone number.', {
-        backgroundColor: AppColors.error,
-      });
+      showToast(
+        !preferredTime
+          ? 'Please enter your preferred visit time.'
+          : 'Please enter valid patient details, address and a 10-digit phone number.',
+        { backgroundColor: AppColors.error }
+      );
       return;
     }
 
@@ -229,7 +231,7 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
           doctor: selectedDoctorName,
           package: activeOption.title,
           appointmentDate: schedDate.toISOString().split('T')[0],
-          appointmentTime: selectedTimeSlot,
+          appointmentTime: preferredTime,
           patientAddress: `${address.trim()}, ${landmark.trim()}`,
           zone: selectedCity,
           patientCondition: symptoms.trim(),
@@ -275,7 +277,7 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
         paymentStatus: payOnline ? 'Paid' : 'Pending',
         bookingDate: new Date().toISOString(),
         scheduledDate: schedDate.toISOString(),
-        scheduledTime: selectedTimeSlot,
+        scheduledTime: preferredTime,
         patientName: name.trim(),
         patientAge: age.trim(),
         patientGender: gender,
@@ -579,26 +581,35 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
               })}
             </View>
 
-            <Text style={[styles.subLabel, { marginTop: 10 }]}>Preferred Time Window</Text>
-            <View style={styles.slotsList}>
-              {TIME_SLOTS.map((slot) => {
-                const active = selectedTimeSlot === slot;
-                return (
-                  <TouchableOpacity
-                    key={slot}
-                    onPress={() => setSelectedTimeSlot(slot)}
-                    style={[styles.slotItem, active && styles.slotItemActive]}
-                  >
-                    <MaterialIcons
-                      name="access-time"
-                      size={16}
-                      color={active ? '#FFFFFF' : AppColors.primaryDark}
-                    />
-                    <Text style={[styles.slotText, active && { color: '#FFFFFF' }]}>{slot}</Text>
-                  </TouchableOpacity>
-                );
-              })}
+            <Text style={[styles.subLabel, { marginTop: 10 }]}>Preferred Visit Time</Text>
+            <View style={styles.manualTimeRow}>
+              <View style={[styles.iconInput, styles.manualTimeInputWrap]}>
+                <MaterialIcons name="access-time" size={20} color={AppColors.textMedium} />
+                <TextInput
+                  value={manualTimeInput}
+                  onChangeText={setManualTimeInput}
+                  placeholder="e.g. 10:30 AM or 04:00 PM"
+                  placeholderTextColor={AppColors.textLight}
+                  style={styles.iconTextInput}
+                />
+              </View>
+              <TouchableOpacity
+                activeOpacity={0.85}
+                onPress={() => setClockModalVisible(true)}
+                style={styles.addTimeBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Open clock to pick visit time"
+              >
+                <MaterialIcons name="add-alarm" size={18} color="#FFFFFF" />
+                <Text style={styles.addTimeBtnText}>Add Time</Text>
+              </TouchableOpacity>
             </View>
+            {!!selectedTimeSlot && (
+              <View style={styles.savedTimeBadge}>
+                <MaterialIcons name="check-circle" size={15} color={AppColors.primaryDark} />
+                <Text style={styles.savedTimeText}>Selected Visit Time: {selectedTimeSlot}</Text>
+              </View>
+            )}
 
             <Text style={[styles.subLabel, { marginTop: 12 }]}>Payment Option</Text>
             <View style={styles.chipsWrap}>
@@ -644,6 +655,18 @@ export const DoctorVisitServiceScreen: React.FC<Props> = ({ navigation, route })
           )}
         </TouchableOpacity>
       </View>
+
+      <ClockTimePickerModal
+        visible={clockModalVisible}
+        initialTime={manualTimeInput || selectedTimeSlot}
+        onClose={() => setClockModalVisible(false)}
+        onConfirm={(pickedTime) => {
+          setManualTimeInput(pickedTime);
+          setSelectedTimeSlot(pickedTime);
+          setClockModalVisible(false);
+          showToast(`Visit time set to ${pickedTime}`);
+        }}
+      />
 
       {/* Helpline Modal */}
       <Modal
@@ -836,20 +859,49 @@ const styles = StyleSheet.create({
   },
   choiceChipActive: { backgroundColor: AppColors.primaryDark, borderColor: AppColors.primaryDark },
   choiceChipText: { fontFamily: FontFamily.bold, fontSize: 12.5, color: AppColors.textDark },
-  slotsList: { marginTop: 2 },
-  slotItem: {
+  manualTimeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 11,
-    borderRadius: 12,
+    gap: 8,
+    marginTop: 2,
+  },
+  manualTimeInputWrap: {
+    flex: 1,
+    marginBottom: 0,
+  },
+  addTimeBtn: {
+    height: 50,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    backgroundColor: AppColors.primaryDark,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+  },
+  addTimeBtnText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 12.5,
+    color: '#FFFFFF',
+  },
+  savedTimeBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
     backgroundColor: AppColors.mintBackground,
     borderWidth: 1,
     borderColor: AppColors.mintBorder,
-    marginBottom: 8,
+    alignSelf: 'flex-start',
   },
-  slotItemActive: { backgroundColor: AppColors.primaryDark, borderColor: AppColors.primaryDark },
-  slotText: { fontFamily: FontFamily.semiBold, fontSize: 13, color: AppColors.textDark, marginLeft: 8 },
+  savedTimeText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: AppColors.primaryDark,
+  },
   bottomBar: {
     position: 'absolute',
     left: 0,

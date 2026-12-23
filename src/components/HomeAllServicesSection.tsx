@@ -132,9 +132,7 @@ export const HomeAllServicesSection: React.FC<HomeAllServicesSectionProps> = ({
                     {service.name}
                   </Text>
                   <Text style={styles.durationText} numberOfLines={1}>
-                    {getServiceDuration(service) === 'Available'
-                      ? 'Available'
-                      : `Est. ${getServiceDuration(service)}`}
+                    {getServiceDuration(service)}
                   </Text>
                 </View>
                 <MaterialIcons name="chevron-right" size={18} color={BRAND_PRIMARY_GREEN} />

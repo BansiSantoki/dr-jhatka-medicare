@@ -63,18 +63,62 @@ function serviceWithPackage(service: ServiceModel, servicePackage: ServicePackag
 
 const CATEGORIES: CategoryItem[] = [
   { label: 'All', icon: 'grid-view' },
+  { label: 'Physiotherapy', icon: 'accessibility-new' },
+  { label: 'Ambulance', icon: 'airport-shuttle' },
+  { label: 'Doctor Visit', icon: 'medical-services' },
+  { label: 'Nursing', icon: 'health-and-safety' },
   { label: 'Diagnostic Services', icon: 'biotech' },
   { label: 'Lab Tests', icon: 'science' },
   { label: 'Other Healthcare Services', icon: 'health-and-safety' },
-  { label: 'Ambulance', icon: 'airport-shuttle' },
   { label: 'ICU at Home', icon: 'monitor-heart' },
   { label: 'Health Card', icon: 'badge' },
-  { label: 'Doctor Visit', icon: 'medical-services' },
-  { label: 'Physiotherapy', icon: 'accessibility-new' },
-  { label: 'Nursing', icon: 'health-and-safety' },
   { label: 'First Aid', icon: 'healing' },
   { label: 'Home Care', icon: 'elderly' },
 ];
+
+const SERVICE_PRIORITY_MATCHERS: ((service: ServiceModel) => boolean)[][] = [
+  [
+    (s) => s.id === 'physio_1',
+    (s) => s.category.toLowerCase().includes('physio') || s.name.toLowerCase().includes('physio'),
+  ],
+  [
+    (s) => s.id === 'amb_normal' || s.name.toLowerCase() === 'ambulance service',
+    (s) => s.category.toLowerCase().includes('ambulance') || s.name.toLowerCase().includes('ambulance'),
+  ],
+  [
+    (s) => s.id === 'doc_visit_1',
+    (s) => s.category.toLowerCase().includes('doctor') || s.name.toLowerCase().includes('doctor'),
+  ],
+  [
+    (s) => s.id === 'nursing_1',
+    (s) => s.category.toLowerCase().includes('nurs') || s.name.toLowerCase().includes('nurs'),
+  ],
+];
+
+function orderServicesForDisplay(items: ServiceListItem[]): ServiceListItem[] {
+  const prioritized: ServiceListItem[] = [];
+  const usedKeys = new Set<string>();
+
+  for (const matchers of SERVICE_PRIORITY_MATCHERS) {
+    let matched: ServiceListItem | undefined;
+    for (const matches of matchers) {
+      matched = items.find((item) => !usedKeys.has(item.key) && matches(item.service));
+      if (matched) break;
+    }
+    if (matched) {
+      prioritized.push(matched);
+      usedKeys.add(matched.key);
+    }
+  }
+
+  for (const item of items) {
+    if (!usedKeys.has(item.key)) {
+      prioritized.push(item);
+    }
+  }
+
+  return prioritized;
+}
 
 export const ServicesScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -193,6 +237,9 @@ export const ServicesScreen: React.FC = () => {
           service.shortDescription.toLowerCase().includes(q) ||
           service.diseaseTags.some((tag) => tag.toLowerCase().includes(q))
       );
+    }
+    if (selectedCategory === 'All' || selectedCategory === 'Other Healthcare Services') {
+      return orderServicesForDisplay(list);
     }
     return list;
   }, [searchQuery, selectedCategory, servicesCatalog]);
